@@ -45,11 +45,12 @@ for papel in \
 done
 
 # Publicar um serviço "como" outra conta exige poder agir como ela.
-for sa in "$SA_FUNCOES_EMAIL" "$SA_PAINEL_EMAIL" "$SA_BUILD"; do
+for sa in "$SA_FUNCOES_EMAIL" "$SA_PAINEL_EMAIL" "$SA_CONSULTA_EMAIL" "$SA_BUILD"; do
   gcloud iam service-accounts add-iam-policy-binding "$sa" \
     --member="serviceAccount:$SA_DEPLOY_EMAIL" --role=roles/iam.serviceAccountUser >/dev/null
   echo "$SA_DEPLOY_EMAIL pode agir como $sa"
 done
+
 
 # 3. Pool e provedor de identidade do GitHub, restritos a ESTE repositório
 if ! gcloud iam workload-identity-pools describe "$POOL" --location=global >/dev/null 2>&1; then
