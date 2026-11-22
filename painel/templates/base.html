@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Painel do Operador{% endblock %} · Saneamento Quixadá</title>
+  <style>
+    :root { --azul: #1168bd; --azul-esc: #08427b; --cinza: #f3f5f8; --borda: #d8dde5; --erro: #b42318; --ok: #067647; --alerta: #b54708; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2433; background: var(--cinza); }
+    header { background: var(--azul-esc); color: #fff; padding: .8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    header a { color: #fff; text-decoration: none; font-weight: 600; }
+    header form { display: inline; margin-left: .6rem; }
+    main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1rem; }
+    section { background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; }
+    section.pendentes { border-color: var(--alerta); border-width: 2px; }
+    h1 { font-size: 1.4rem; } h2 { font-size: 1.15rem; margin: .2rem 0 .8rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .4rem .35rem; border-bottom: 1px solid var(--borda); vertical-align: middle; }
+    th { font-size: .8rem; text-transform: uppercase; color: #5b6475; }
+    input, select { font: inherit; padding: .3rem .45rem; border: 1px solid var(--borda); border-radius: 5px; width: 100%; min-width: 4rem; }
+    input[type=checkbox] { width: auto; min-width: 0; }
+    button, .botao { font: inherit; padding: .35rem .8rem; border-radius: 5px; border: 1px solid var(--azul); background: var(--azul); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
+    button.secundario { background: #fff; color: var(--azul); }
+    button.perigo { background: #fff; color: var(--erro); border-color: var(--erro); }
+    header button { background: transparent; border-color: #fff; }
+    td.acoes { white-space: nowrap; }
+    td.acoes form { display: inline-block; margin-right: .3rem; }
+    .msg { padding: .6rem .9rem; border-radius: 6px; margin-bottom: 1rem; }
+    .msg.ok { background: #ecfdf3; color: var(--ok); border: 1px solid #abefc6; }
+    .msg.erro { background: #fef3f2; color: var(--erro); border: 1px solid #fecdca; }
+    .muted { color: #5b6475; font-size: .9rem; }
+    .novo { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; align-items: end; margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--borda); }
+    .novo label { font-size: .8rem; color: #5b6475; display: block; }
+    footer { text-align: center; padding: 1rem; } footer a { color: #5b6475; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="{{ url_for('inicio') }}">Monitoramento da Rede · Saneamento Quixadá</a>
+    {% if operador %}
+      <span>{{ operador.nome }}
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit">Sair</button>
+        </form>
+      </span>
+    {% endif %}
+  </header>
+  <main>
+    {% with mensagens = get_flashed_messages(with_categories=true) %}
+      {% for categoria, texto in mensagens %}<div class="msg {{ categoria }}">{{ texto }}</div>{% endfor %}
+    {% endwith %}
+    {% block conteudo %}{% endblock %}
+  </main>
+  <footer><a href="{{ url_for('privacidade') }}">Política de privacidade</a> · <a href="{{ url_for('termos') }}">Termos de serviço</a></footer>
+</body>
+</html>

@@ -1,0 +1,5 @@
+Flask==3.*
+gunicorn==23.*
+Authlib==1.*
+requests==2.*
+google-cloud-firestore==2.*

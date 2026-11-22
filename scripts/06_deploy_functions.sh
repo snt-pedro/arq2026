@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Publica as três Functions. A ordem importa: cada Function precisa da URL
 # da próxima no fluxo (notificador -> data-drift -> simulador).
-# Uso: EMAIL_DESTINO=voce@exemplo.com bash scripts/06_deploy_functions.sh
+#
+# Os destinatários dos e-mails são cadastrados no Painel do Operador.
+# EMAIL_DESTINO é opcional: um e-mail reserva, usado só se ninguém estiver
+# cadastrado. Se não for informado, mantém o valor que já estava publicado.
+# Uso: bash scripts/06_deploy_functions.sh
+#      EMAIL_DESTINO=voce@exemplo.com bash scripts/06_deploy_functions.sh
 set -euo pipefail
 source "$(dirname "$0")/config.sh"
-
-: "${EMAIL_DESTINO:?Defina EMAIL_DESTINO. Ex.: EMAIL_DESTINO=voce@exemplo.com bash scripts/06_deploy_functions.sh}"
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 
 url_de() {
@@ -26,7 +29,7 @@ publicar() {
     --memory=256Mi \
     --timeout=60s \
     --max-instances=3 \
-    --set-env-vars="$variaveis"
+    --update-env-vars="$variaveis"
 
   # Só o sa-invocador (Scheduler e Cloud Tasks) pode chamar a Function.
   gcloud functions add-invoker-policy-binding "$nome" --region="$REGION" \
@@ -36,7 +39,7 @@ publicar() {
 COMUM="PROJECT_ID=$PROJECT_ID,REGIAO=$REGION,SA_INVOCADOR=$SA_INVOCADOR_EMAIL"
 
 publicar notificador notificador notificar \
-  "$COMUM,SEGREDO_GMAIL=$SEGREDO_GMAIL,EMAIL_DESTINO=$EMAIL_DESTINO,FUSO=$FUSO"
+  "$COMUM,SEGREDO_GMAIL=$SEGREDO_GMAIL,FUSO=$FUSO${EMAIL_DESTINO:+,EMAIL_DESTINO=$EMAIL_DESTINO}"
 URL_NOTIFICADOR="$(url_de notificador)"
 
 publicar data-drift data_drift detectar \

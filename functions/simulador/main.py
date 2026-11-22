@@ -8,7 +8,7 @@ exercitar o fluxo de alerta.
 import json
 import os
 import random
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import functions_framework
 from google.cloud import firestore, tasks_v2
@@ -80,7 +80,7 @@ def simular(request):
             "tipo": sensor["tipo"],
             "medida": gerar_medida(float(tipo["min"]), float(tipo["max"])),
             "unidade": tipo["unidade"],
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         enfileirar(leitura)
         enfileiradas += 1
@@ -95,7 +95,7 @@ def simular(request):
             "tipo": id_tipo,
             "medida": gerar_medida(float(tipo["min"]), float(tipo["max"])),
             "unidade": tipo["unidade"],
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         enfileirar(leitura)
         enfileiradas += 1

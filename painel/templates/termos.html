@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %}Termos de serviço{% endblock %}
+{% block conteudo %}
+<section>
+  <h1>Termos de serviço</h1>
+  <p>Este sistema é um projeto acadêmico da disciplina de Arquitetura de Software da Universidade Federal do Ceará (campus Quixadá). Ele simula o monitoramento da rede de saneamento de Quixadá e não é um serviço oficial de nenhuma empresa de saneamento.</p>
+
+  <h2>Uso do painel</h2>
+  <p>O acesso é restrito a operadores autorizados. Ao entrar com a sua conta Google, você concorda em usar o painel apenas para manter o cadastro de sensores, as faixas de medida, os destinatários de alertas e os operadores deste projeto.</p>
+  <p>As alterações ficam registradas com o e-mail de quem as fez.</p>
+
+  <h2>Dados simulados</h2>
+  <p>As leituras dos sensores são geradas por um simulador. Os alertas enviados por e-mail não representam a situação real da rede de água ou esgoto.</p>
+
+  <h2>Disponibilidade</h2>
+  <p>O sistema é oferecido como está, sem garantia de disponibilidade, e pode ser alterado ou desligado a qualquer momento ao fim da disciplina.</p>
+
+  <h2>Privacidade</h2>
+  <p>O tratamento dos dados está descrito na <a href="{{ url_for('privacidade') }}">Política de privacidade</a>.</p>
+</section>
+{% endblock %}

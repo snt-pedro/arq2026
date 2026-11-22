@@ -17,12 +17,13 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 dataDrift = container "Detector de Desvios (Data Drift)" "Consulta a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5) e, se a medida estiver fora dela, gera um alerta." "Cloud Run functions / Python" "Function"
                 filaAlertas = container "Fila de Alertas" "Guarda os alertas até que sejam notificados. Faz novas tentativas em caso de falha." "Cloud Tasks" "Fila"
                 notificador = container "Notificador por E-mail" "Monta e envia o e-mail de alerta." "Cloud Run functions / Python" "Function"
-                painel = container "Painel do Operador" "Tela web para cadastrar sensores e ajustar as faixas aceitáveis de cada tipo de medida." "Cloud Run / Python (Flask)" "Web"
-                configuracao = container "Banco de Configuração" "Guarda os sensores cadastrados, a faixa aceitável de cada tipo de medida e os sensores pendentes de cadastro." "Firestore" "Banco"
+                painel = container "Painel do Operador" "Tela web para ajustar as faixas, cadastrar sensores, resolver pendências e gerenciar destinatários e operadores. Só entram operadores autorizados." "Cloud Run / Python (Flask)" "Web"
+                configuracao = container "Banco de Configuração" "Guarda tipos de medida e faixas, sensores, sensores pendentes de cadastro, destinatários dos alertas e operadores autorizados." "Firestore" "Banco"
                 cofre = container "Cofre de Credenciais" "Guarda as credenciais OAuth usadas para enviar e-mails pela conta do Gmail." "Secret Manager" "Cofre"
             }
         }
 
+        loginGoogle = softwareSystem "Login do Google" "Provedor de identidade (OpenID Connect) usado para autenticar o operador." "Externo"
         gmail = softwareSystem "Gmail" "Serviço de e-mail usado para entregar os alertas." "Externo"
 
         # Nível 2 (as relações do nível 1 são deduzidas automaticamente)
@@ -32,10 +33,12 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.dataDrift -> monitoramento.filaAlertas "Enfileira alerta de desvio ou aviso de sensor não cadastrado" "Cloud Tasks API"
         monitoramento.filaAlertas -> monitoramento.notificador "Entrega alerta" "HTTPS (push)"
         monitoramento.notificador -> monitoramento.cofre "Lê as credenciais OAuth" "Secret Manager API"
+        monitoramento.notificador -> monitoramento.configuracao "Lê os destinatários do evento" "Firestore API"
         monitoramento.notificador -> gmail "Envia e-mail de alerta" "Gmail API (HTTPS)"
         operador -> gmail "Lê os alertas em"
         operador -> monitoramento.painel "Cadastra sensores e ajusta faixas" "HTTPS"
-        monitoramento.painel -> monitoramento.configuracao "Lê e grava sensores e faixas" "Firestore API"
+        monitoramento.painel -> loginGoogle "Autentica o operador" "OpenID Connect"
+        monitoramento.painel -> monitoramento.configuracao "Lê e grava sensores e faixas; confere se o e-mail é de um operador" "Firestore API"
         monitoramento.dataDrift -> monitoramento.configuracao "Consulta sensor e faixa; registra sensores pendentes" "Firestore API"
         sensores.simulador -> monitoramento.configuracao "Lista os sensores cadastrados" "Firestore API"
     }
@@ -67,6 +70,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             monitoramento.dataDrift -> monitoramento.configuracao "Consulta a faixa do tipo"
             monitoramento.dataDrift -> monitoramento.filaAlertas "Medida fora da faixa do seu tipo: enfileira alerta"
             monitoramento.filaAlertas -> monitoramento.notificador "Entrega o alerta"
+            monitoramento.notificador -> monitoramento.configuracao "Lê os destinatários de alertas de desvio"
             monitoramento.notificador -> monitoramento.cofre "Lê as credenciais OAuth"
             monitoramento.notificador -> gmail "Envia o e-mail via Gmail API"
             autoLayout lr

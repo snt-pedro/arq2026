@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Acesso negado{% endblock %}
+{% block conteudo %}
+<section>
+  <h1>Acesso negado</h1>
+  <p>A conta <strong>{{ email or "informada" }}</strong> não está autorizada a usar o painel.</p>
+  <p class="muted">Peça a um administrador para cadastrar o seu e-mail como operador.</p>
+  <p><a class="botao" href="{{ url_for('inicio') }}">Voltar</a></p>
+</section>
+{% endblock %}

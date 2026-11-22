@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Política de privacidade{% endblock %}
+{% block conteudo %}
+<section>
+  <h1>Política de privacidade</h1>
+  <p>Este é um projeto acadêmico da disciplina de Arquitetura de Software da Universidade Federal do Ceará (campus Quixadá).</p>
+  <h2>Login com Google</h2>
+  <p>O painel usa o login do Google apenas para identificar o operador. Guardamos o seu e-mail e nome na sessão enquanto você estiver conectado e registramos o e-mail de quem alterou cada cadastro, para fins de auditoria.</p>
+  <h2>Envio de e-mails (Gmail)</h2>
+  <p>O sistema usa a permissão de envio do Gmail (<code>gmail.send</code>) exclusivamente para enviar alertas da rede de saneamento à equipe de operação. Nenhum e-mail é lido, armazenado ou compartilhado.</p>
+  <h2>Compartilhamento</h2>
+  <p>Nenhum dado é vendido ou compartilhado com terceiros. Os dados ficam em um projeto do Google Cloud usado apenas para este trabalho.</p>
+  <h2>Destinatários dos alertas</h2>
+  <p>Os e-mails cadastrados como destinatários são usados apenas para enviar os alertas do sistema e podem ser removidos a qualquer momento pelo painel.</p>
+</section>
+{% endblock %}

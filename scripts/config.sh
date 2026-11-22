@@ -30,3 +30,14 @@ export PROB_DESVIO="${PROB_DESVIO:-0.1}"
 # Probabilidade de, a cada execução, o simulador enviar também a leitura de um
 # sensor que ainda não foi cadastrado (simula um sensor recém-instalado)
 export PROB_SENSOR_NOVO="${PROB_SENSOR_NOVO:-0.2}"
+
+# Painel do Operador (Cloud Run)
+export SERVICO_PAINEL="painel"
+# O mapeamento de domínio do Cloud Run não existe em southamerica-east1, então o
+# painel roda em us-central1. Ele continua acessando o Firestore de São Paulo.
+export REGIAO_PAINEL="${REGIAO_PAINEL:-us-central1}"
+export DOMINIO_PAINEL="${DOMINIO_PAINEL:-painel.pedrosantana.com.br}"
+export SA_PAINEL="sa-painel"
+export SA_PAINEL_EMAIL="${SA_PAINEL}@${PROJECT_ID}.iam.gserviceaccount.com"
+export SEGREDO_PAINEL_OAUTH="painel-oauth"          # client_id e client_secret do login Google
+export SEGREDO_PAINEL_FLASK="painel-flask-secret"   # chave que assina o cookie de sessão

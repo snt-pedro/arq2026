@@ -15,16 +15,16 @@ vez. Por isso:
 
 Sensor não cadastrado: a leitura é descartada, mas o sensor é registrado em
 `sensores_pendentes` e o operador recebe UM aviso por sensor (não um por
-leitura). O Painel do Operador usa essa coleção para mostrar o que falta
-cadastrar.
+leitura). Se o sensor for cadastrado e depois descadastrado, avisa de novo.
+O Painel do Operador usa essa coleção para mostrar o que falta cadastrar.
 """
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import functions_framework
-from google.api_core.exceptions import AlreadyExists, Conflict
+from google.api_core.exceptions import AlreadyExists
 from google.cloud import firestore, tasks_v2
 
 PROJECT_ID = os.environ["PROJECT_ID"]
@@ -76,36 +76,55 @@ def enfileirar_alerta(alerta: dict, id_alerta: str) -> bool:
         return False
 
 
-def registrar_sensor_pendente(leitura: dict) -> None:
-    """Registra o sensor desconhecido e avisa o operador uma única vez.
+@firestore.transactional
+def _atualizar_pendente(transacao, ref, leitura: dict, agora: str) -> dict:
+    """Cria, reabre ou atualiza o registro do sensor pendente, de forma atômica."""
+    snap = ref.get(transaction=transacao)
+    atual = snap.to_dict() if snap.exists else None
 
-    Passos pensados para a entrega "ao menos uma vez":
-      1. create() é atômico: só a primeira leitura cria o documento. As
-         seguintes apenas atualizam a contagem.
-      2. O aviso só é marcado como enviado DEPOIS de enfileirado. Se a
-         Function cair no meio, a nova tentativa enfileira de novo, e o nome
-         fixo da tarefa evita duplicar o aviso.
-    """
-    agora = datetime.now(timezone.utc).isoformat()
-    ref = db.collection("sensores_pendentes").document(str(leitura["sensor"]))
-    try:
-        ref.create({
+    # Primeira vez, ou o sensor já tinha sido resolvido (cadastrado) e depois
+    # foi descadastrado: começa um novo episódio, e o operador será avisado.
+    if atual is None or atual.get("situacao") == "resolvido":
+        dados = {
             "tipo_informado": leitura["tipo"],
             "primeira_leitura": leitura,
             "ultima_leitura": leitura,
             "visto_primeiro_em": agora,
             "visto_por_ultimo_em": agora,
             "quantidade_leituras": 1,
+            "situacao": "pendente",
             "operador_avisado": False,
-        })
-    except Conflict:
-        ref.update({
-            "ultima_leitura": leitura,
-            "visto_por_ultimo_em": agora,
-            "quantidade_leituras": firestore.Increment(1),
-        })
+            "vezes_reaberto": (atual or {}).get("vezes_reaberto", -1) + 1,
+        }
+        transacao.set(ref, dados)
+        return dados
 
-    pendente = ref.get().to_dict()
+    mudancas = {
+        "ultima_leitura": leitura,
+        "visto_por_ultimo_em": agora,
+        "quantidade_leituras": atual.get("quantidade_leituras", 0) + 1,
+        # Registros criados pela primeira versão não tinham "situacao".
+        "situacao": atual.get("situacao", "pendente"),
+    }
+    transacao.update(ref, mudancas)
+    return {**atual, **mudancas}
+
+
+def registrar_sensor_pendente(leitura: dict) -> None:
+    """Registra o sensor desconhecido e avisa o operador uma vez por episódio.
+
+    Um episódio começa quando o sensor aparece sem cadastro e termina quando o
+    painel marca o registro como "resolvido" (sensor cadastrado). Se o sensor
+    for descadastrado e voltar a enviar dados, começa um novo episódio.
+
+    Pensado para a entrega "ao menos uma vez": o aviso só é marcado como
+    enviado DEPOIS de enfileirado. Se a Function cair no meio, a nova
+    tentativa enfileira de novo, e o nome fixo da tarefa evita duplicar o aviso.
+    """
+    agora = datetime.now(UTC).isoformat()
+    ref = db.collection("sensores_pendentes").document(str(leitura["sensor"]))
+    pendente = _atualizar_pendente(db.transaction(), ref, leitura, agora)
+
     if pendente.get("operador_avisado"):
         return
 
@@ -116,9 +135,9 @@ def registrar_sensor_pendente(leitura: dict) -> None:
         "medida": leitura["medida"],
         "unidade": leitura["unidade"],
         "timestamp": leitura["timestamp"],
-        "visto_primeiro_em": pendente.get("visto_primeiro_em", agora),
+        "visto_primeiro_em": pendente["visto_primeiro_em"],
     }
-    novo = enfileirar_alerta(aviso, id_tarefa("cadastro", leitura["sensor"], pendente.get("visto_primeiro_em")))
+    novo = enfileirar_alerta(aviso, id_tarefa("cadastro", leitura["sensor"], pendente["visto_primeiro_em"]))
     ref.update({"operador_avisado": True})
     log("WARNING", "Sensor não cadastrado: aviso enfileirado" if novo else "Sensor não cadastrado: aviso já existia",
         sensor=leitura["sensor"])
@@ -163,7 +182,7 @@ def detectar(request):
         "min": minimo,
         "max": maximo,
         "local": sensor.get("local", ""),
-        "detectado_em": datetime.now(timezone.utc).isoformat(),
+        "detectado_em": datetime.now(UTC).isoformat(),
         "evento": "desvio",
     }
     id_alerta = id_tarefa("alerta", leitura["sensor"], leitura["tipo"], leitura["timestamp"])

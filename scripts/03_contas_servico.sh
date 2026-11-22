@@ -34,3 +34,11 @@ done
 gcloud iam service-accounts add-iam-policy-binding "$SA_INVOCADOR_EMAIL" \
   --member="serviceAccount:$SA_FUNCOES_EMAIL" --role=roles/iam.serviceAccountUser >/dev/null
 echo "$SA_FUNCOES_EMAIL pode agir como $SA_INVOCADOR_EMAIL"
+
+# O deploy das Functions roda um build no Cloud Build usando a conta padrão do
+# Compute Engine. Em projetos novos ela não tem mais essas permissões por padrão.
+NUMERO_PROJETO="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+SA_BUILD="${NUMERO_PROJETO}-compute@developer.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:$SA_BUILD" --role=roles/cloudbuild.builds.builder --condition=None >/dev/null
+echo "$SA_BUILD <- roles/cloudbuild.builds.builder"

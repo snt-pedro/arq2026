@@ -3,7 +3,10 @@
 Recebe um evento da fila de alertas (Cloud Tasks) e envia um e-mail pela
 Gmail API. Há dois tipos de evento:
   - "desvio": medida fora da faixa aceitável;
-  - "sensor_nao_cadastrado": um sensor desconhecido começou a enviar dados. As credenciais OAuth ficam no Secret Manager.
+  - "sensor_nao_cadastrado": um sensor desconhecido começou a enviar dados.
+
+Os destinatários ficam no Firestore (`destinatarios/{email}`) e são mantidos
+pelo Painel do Operador. Cada um escolhe quais eventos quer receber. As credenciais OAuth ficam no Secret Manager.
 
 Entrega "ao menos uma vez": se o envio falhar, a exceção vira resposta 500 e
 a fila tenta de novo. Se a Function cair DEPOIS de enviar e ANTES de
@@ -18,17 +21,19 @@ from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 import functions_framework
-from google.cloud import secretmanager
+from google.cloud import firestore, secretmanager
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 PROJECT_ID = os.environ["PROJECT_ID"]
 SEGREDO_GMAIL = os.environ.get("SEGREDO_GMAIL", "gmail-oauth")
-EMAIL_DESTINO = os.environ["EMAIL_DESTINO"]
+# Opcional: usado só se nenhum destinatário estiver cadastrado no painel.
+EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO", "").strip()
 FUSO = ZoneInfo(os.environ.get("FUSO", "America/Fortaleza"))
 ESCOPOS = ["https://www.googleapis.com/auth/gmail.send"]
 
 _gmail = None  # reaproveitado entre chamadas na mesma instância
+db = firestore.Client(project=PROJECT_ID)
 
 
 def log(severidade: str, mensagem: str, **campos) -> None:
@@ -60,15 +65,26 @@ def hora_local(iso: str) -> str:
         return str(iso)
 
 
+def destinatarios(evento: str) -> list[str]:
+    """Lidos a cada alerta: uma mudança no painel vale já no próximo e-mail."""
+    emails = sorted(
+        doc.id for doc in db.collection("destinatarios").stream()
+        if doc.to_dict().get("ativo") and evento in doc.to_dict().get("eventos", [])
+    )
+    if not emails and EMAIL_DESTINO:
+        return [EMAIL_DESTINO]
+    return emails
+
+
 CAMPOS_OBRIGATORIOS = {
     "desvio": ("sensor", "tipo", "medida", "min", "max", "timestamp"),
     "sensor_nao_cadastrado": ("sensor", "tipo", "medida", "timestamp"),
 }
 
 
-def montar_email_cadastro(aviso: dict) -> EmailMessage:
+def montar_email_cadastro(aviso: dict, para: list[str]) -> EmailMessage:
     msg = EmailMessage()
-    msg["To"] = EMAIL_DESTINO
+    msg["To"] = ", ".join(para)
     msg["Subject"] = f"[Cadastro pendente] Sensor {aviso['sensor']} enviando dados sem cadastro"
     msg.set_content(
         "Um sensor que não está cadastrado começou a enviar leituras.\n"
@@ -84,13 +100,13 @@ def montar_email_cadastro(aviso: dict) -> EmailMessage:
     return msg
 
 
-def montar_email_desvio(alerta: dict) -> EmailMessage:
+def montar_email_desvio(alerta: dict, para: list[str]) -> EmailMessage:
     nome_tipo = alerta.get("nome_tipo", alerta["tipo"])
     unidade = alerta.get("unidade", "")
     situacao = "abaixo" if alerta["medida"] < alerta["min"] else "acima"
 
     msg = EmailMessage()
-    msg["To"] = EMAIL_DESTINO
+    msg["To"] = ", ".join(para)
     msg["Subject"] = f"[Alerta Saneamento] {nome_tipo} {situacao} da faixa - {alerta['sensor']}"
     msg.set_content(
         "Foi detectada uma medida fora da faixa aceitável.\n\n"
@@ -117,10 +133,18 @@ def notificar(request):
         log("ERROR", "Evento inválido descartado", corpo=alerta, id_tarefa=id_tarefa)
         return "descartado: evento inválido", 200
 
-    email = montar_email_cadastro(alerta) if evento == "sensor_nao_cadastrado" else montar_email_desvio(alerta)
+    para = destinatarios(evento)
+    if not para:
+        # Sem ninguém para avisar: responde erro para a fila tentar de novo mais
+        # tarde. Assim o alerta não se perde enquanto ninguém é cadastrado.
+        log("ERROR", "Nenhum destinatário ativo para o evento", evento=evento, id_tarefa=id_tarefa, tentativa=tentativa)
+        return "sem destinatários", 503
+
+    montar = montar_email_cadastro if evento == "sensor_nao_cadastrado" else montar_email_desvio
+    email = montar(alerta, para)
     bruto = base64.urlsafe_b64encode(email.as_bytes()).decode("ascii")
     enviado = gmail().users().messages().send(userId="me", body={"raw": bruto}).execute()
 
-    log("INFO", "E-mail enviado", evento=evento, id_gmail=enviado.get("id"), id_tarefa=id_tarefa,
+    log("INFO", "E-mail enviado", evento=evento, destinatarios=para, id_gmail=enviado.get("id"), id_tarefa=id_tarefa,
         tentativa=tentativa, sensor=alerta["sensor"])
     return "enviado", 200

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Início{% endblock %}
+{% block conteudo %}
+<section>
+  <h1>Painel do Operador</h1>
+  <p>Sistema de monitoramento da rede de saneamento de Quixadá. Sensores IoT enviam medidas (pH, cloro, turbidez, pressão, vazão); medidas fora da faixa aceitável geram alertas por e-mail para a equipe.</p>
+  <p>Neste painel, operadores autorizados ajustam as faixas aceitáveis e mantêm o cadastro de sensores.</p>
+  <p><a class="botao" href="{{ url_for('login') }}">Entrar com Google</a></p>
+  <p class="muted">Projeto acadêmico da disciplina de Arquitetura de Software (UFC Quixadá).</p>
+</section>
+{% endblock %}

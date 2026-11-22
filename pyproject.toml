@@ -1,0 +1,20 @@
+[project]
+name = "arq2026-monitoramento-saneamento"
+version = "0.1.0"
+description = "Monitoramento serverless da rede de saneamento de Quixadá (Arquitetura de Software, UFC Quixadá)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fakes"]
