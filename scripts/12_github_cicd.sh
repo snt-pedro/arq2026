@@ -16,7 +16,9 @@ SA_DEPLOY_EMAIL="${SA_DEPLOY}@${PROJECT_ID}.iam.gserviceaccount.com"
 NUMERO_PROJETO="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 SA_BUILD="${NUMERO_PROJETO}-compute@developer.gserviceaccount.com"
 
-gcloud services enable iamcredentials.googleapis.com sts.googleapis.com
+# cloudresourcemanager: o gcloud no pipeline consulta o projeto (ex.: projects describe)
+# e, diferente do seu terminal, conta essas chamadas na cota do próprio arq2026.
+gcloud services enable iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com
 
 # 1. Conta de serviço usada pelo pipeline
 if gcloud iam service-accounts describe "$SA_DEPLOY_EMAIL" >/dev/null 2>&1; then

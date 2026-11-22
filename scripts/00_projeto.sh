@@ -36,6 +36,7 @@ gcloud services enable \
   firestore.googleapis.com \
   gmail.googleapis.com \
   iam.googleapis.com \
+  cloudresourcemanager.googleapis.com \
   logging.googleapis.com
 
 # Os scripts Python usam as Application Default Credentials (ADC). Sem isto,
