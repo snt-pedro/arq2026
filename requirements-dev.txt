@@ -1,0 +1,3 @@
+-r functions/simulador/requirements.txt
+-r functions/notificador/requirements.txt
+google-auth-oauthlib==1.*

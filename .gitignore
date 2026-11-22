@@ -1,0 +1,11 @@
+# Credenciais: nunca versionar
+client_secret*.json
+token_gmail.json
+*.key.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env

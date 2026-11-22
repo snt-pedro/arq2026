@@ -1,0 +1,178 @@
+"""Detector de Desvios (Data Drift).
+
+Recebe uma leitura da fila de leituras (Cloud Tasks), confere se o sensor está
+cadastrado e se a medida está dentro da faixa do seu tipo. Se estiver fora,
+coloca um alerta na fila de alertas.
+
+Como a entrega é "ao menos uma vez", a mesma leitura pode chegar mais de uma
+vez. Por isso:
+  - Erros TEMPORÁRIOS (Firestore ou Cloud Tasks fora do ar) geram exceção ->
+    resposta 500 -> a fila tenta de novo.
+  - Erros PERMANENTES (leitura inválida, sensor não cadastrado) respondem 200
+    e são registrados no log: tentar de novo não resolveria.
+  - O alerta recebe um nome derivado da leitura. Se a leitura for reprocessada,
+    o Cloud Tasks recusa o nome repetido e o alerta não é duplicado.
+
+Sensor não cadastrado: a leitura é descartada, mas o sensor é registrado em
+`sensores_pendentes` e o operador recebe UM aviso por sensor (não um por
+leitura). O Painel do Operador usa essa coleção para mostrar o que falta
+cadastrar.
+"""
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+
+import functions_framework
+from google.api_core.exceptions import AlreadyExists, Conflict
+from google.cloud import firestore, tasks_v2
+
+PROJECT_ID = os.environ["PROJECT_ID"]
+REGIAO = os.environ["REGIAO"]
+FILA_ALERTAS = os.environ.get("FILA_ALERTAS", "fila-alertas")
+URL_NOTIFICADOR = os.environ["URL_NOTIFICADOR"]
+SA_INVOCADOR = os.environ["SA_INVOCADOR"]
+
+CAMPOS_OBRIGATORIOS = ("sensor", "tipo", "medida", "unidade", "timestamp")
+
+db = firestore.Client(project=PROJECT_ID)
+tasks = tasks_v2.CloudTasksClient()
+CAMINHO_FILA = tasks.queue_path(PROJECT_ID, REGIAO, FILA_ALERTAS)
+
+
+def log(severidade: str, mensagem: str, **campos) -> None:
+    print(json.dumps({"severity": severidade, "message": mensagem, **campos}, ensure_ascii=False, default=str))
+
+
+def descartar(motivo: str, **campos):
+    log("WARNING", f"Leitura descartada: {motivo}", **campos)
+    return f"descartada: {motivo}", 200
+
+
+def id_tarefa(prefixo: str, *partes) -> str:
+    chave = "|".join(str(p) for p in partes)
+    return f"{prefixo}-" + hashlib.sha256(chave.encode("utf-8")).hexdigest()[:32]
+
+
+def enfileirar_alerta(alerta: dict, id_alerta: str) -> bool:
+    """Retorna False se uma tarefa com esse nome já tinha sido enfileirada."""
+    tarefa = tasks_v2.Task(
+        name=tasks.task_path(PROJECT_ID, REGIAO, FILA_ALERTAS, id_alerta),
+        http_request=tasks_v2.HttpRequest(
+            http_method=tasks_v2.HttpMethod.POST,
+            url=URL_NOTIFICADOR,
+            headers={"Content-Type": "application/json"},
+            body=json.dumps(alerta).encode("utf-8"),
+            oidc_token=tasks_v2.OidcToken(
+                service_account_email=SA_INVOCADOR,
+                audience=URL_NOTIFICADOR,
+            ),
+        ),
+    )
+    try:
+        tasks.create_task(parent=CAMINHO_FILA, task=tarefa)
+        return True
+    except AlreadyExists:
+        return False
+
+
+def registrar_sensor_pendente(leitura: dict) -> None:
+    """Registra o sensor desconhecido e avisa o operador uma única vez.
+
+    Passos pensados para a entrega "ao menos uma vez":
+      1. create() é atômico: só a primeira leitura cria o documento. As
+         seguintes apenas atualizam a contagem.
+      2. O aviso só é marcado como enviado DEPOIS de enfileirado. Se a
+         Function cair no meio, a nova tentativa enfileira de novo, e o nome
+         fixo da tarefa evita duplicar o aviso.
+    """
+    agora = datetime.now(timezone.utc).isoformat()
+    ref = db.collection("sensores_pendentes").document(str(leitura["sensor"]))
+    try:
+        ref.create({
+            "tipo_informado": leitura["tipo"],
+            "primeira_leitura": leitura,
+            "ultima_leitura": leitura,
+            "visto_primeiro_em": agora,
+            "visto_por_ultimo_em": agora,
+            "quantidade_leituras": 1,
+            "operador_avisado": False,
+        })
+    except Conflict:
+        ref.update({
+            "ultima_leitura": leitura,
+            "visto_por_ultimo_em": agora,
+            "quantidade_leituras": firestore.Increment(1),
+        })
+
+    pendente = ref.get().to_dict()
+    if pendente.get("operador_avisado"):
+        return
+
+    aviso = {
+        "evento": "sensor_nao_cadastrado",
+        "sensor": leitura["sensor"],
+        "tipo": leitura["tipo"],
+        "medida": leitura["medida"],
+        "unidade": leitura["unidade"],
+        "timestamp": leitura["timestamp"],
+        "visto_primeiro_em": pendente.get("visto_primeiro_em", agora),
+    }
+    novo = enfileirar_alerta(aviso, id_tarefa("cadastro", leitura["sensor"], pendente.get("visto_primeiro_em")))
+    ref.update({"operador_avisado": True})
+    log("WARNING", "Sensor não cadastrado: aviso enfileirado" if novo else "Sensor não cadastrado: aviso já existia",
+        sensor=leitura["sensor"])
+
+
+@functions_framework.http
+def detectar(request):
+    tentativa = request.headers.get("X-CloudTasks-TaskRetryCount", "0")
+    leitura = request.get_json(silent=True)
+
+    if not isinstance(leitura, dict) or any(c not in leitura for c in CAMPOS_OBRIGATORIOS):
+        return descartar("formato inválido", corpo=leitura)
+    try:
+        medida = float(leitura["medida"])
+    except (TypeError, ValueError):
+        return descartar("medida não numérica", leitura=leitura)
+
+    sensor_doc = db.collection("sensores").document(str(leitura["sensor"])).get()
+    if not sensor_doc.exists:
+        registrar_sensor_pendente(leitura)
+        return descartar("sensor não cadastrado", leitura=leitura)
+    sensor = sensor_doc.to_dict()
+    if not sensor.get("ativo", False):
+        return descartar("sensor inativo", leitura=leitura)
+    if sensor.get("tipo") != leitura["tipo"]:
+        return descartar("tipo diferente do cadastrado", leitura=leitura, tipo_cadastrado=sensor.get("tipo"))
+
+    tipo_doc = db.collection("tipos_medida").document(leitura["tipo"]).get()
+    if not tipo_doc.exists:
+        return descartar("tipo de medida sem faixa cadastrada", leitura=leitura)
+    faixa = tipo_doc.to_dict()
+    minimo, maximo = float(faixa["min"]), float(faixa["max"])
+
+    if minimo <= medida <= maximo:
+        log("INFO", "Leitura dentro da faixa", leitura=leitura, tentativa=tentativa)
+        return "ok", 200
+
+    alerta = {
+        **leitura,
+        "medida": medida,
+        "nome_tipo": faixa.get("nome", leitura["tipo"]),
+        "min": minimo,
+        "max": maximo,
+        "local": sensor.get("local", ""),
+        "detectado_em": datetime.now(timezone.utc).isoformat(),
+        "evento": "desvio",
+    }
+    id_alerta = id_tarefa("alerta", leitura["sensor"], leitura["tipo"], leitura["timestamp"])
+    novo = enfileirar_alerta(alerta, id_alerta)
+    log(
+        "WARNING",
+        "Desvio detectado" if novo else "Desvio já tinha sido enfileirado (leitura repetida)",
+        alerta=alerta,
+        id_alerta=id_alerta,
+        tentativa=tentativa,
+    )
+    return "alerta enfileirado", 200
