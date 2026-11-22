@@ -144,3 +144,11 @@ def test_registro_antigo_sem_situacao_passa_a_aparecer_como_pendente(data_drift,
     data_drift.detectar(requisicao({**LEITURA, "sensor": "novo-ph-1"}))
     pendente = banco.dados["sensores_pendentes"]["novo-ph-1"]
     assert pendente["situacao"] == "pendente" and pendente["quantidade_leituras"] == 6
+
+
+def test_remetente_aparece_com_nome_amigavel(notificador):
+    notificador.REMETENTE_EMAIL = "saneamento.quixada@gmail.com"
+    email = notificador.montar_email_desvio(ALERTA, ["a@ex.com"])
+    assert email["From"].addresses[0].display_name == "Monitoramento Saneamento Quixadá"
+    assert email["From"].addresses[0].addr_spec == "saneamento.quixada@gmail.com"
+    assert b"=?utf-8?" in email.as_bytes()  # nome com acento codificado corretamente

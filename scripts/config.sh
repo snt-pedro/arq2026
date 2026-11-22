@@ -20,6 +20,10 @@ export SA_INVOCADOR_EMAIL="${SA_INVOCADOR}@${PROJECT_ID}.iam.gserviceaccount.com
 # Segredo com as credenciais OAuth do Gmail
 export SEGREDO_GMAIL="gmail-oauth"
 
+# Remetente dos alertas: a conta que autorizou o token do Gmail
+export REMETENTE_EMAIL="${REMETENTE_EMAIL:-saneamento.quixada@gmail.com}"
+export REMETENTE_NOME="${REMETENTE_NOME:-Monitoramento Saneamento Quixadá}"
+
 # Agendamento da simulação (formato cron)
 export JOB_SIMULACAO="simular-sensores"
 export AGENDA_SIMULACAO="${AGENDA_SIMULACAO:-*/5 * * * *}"

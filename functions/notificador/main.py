@@ -17,6 +17,7 @@ import base64
 import json
 import os
 from datetime import datetime
+from email.headerregistry import Address
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
@@ -27,6 +28,10 @@ from googleapiclient.discovery import build
 
 PROJECT_ID = os.environ["PROJECT_ID"]
 SEGREDO_GMAIL = os.environ.get("SEGREDO_GMAIL", "gmail-oauth")
+# Remetente: o e-mail precisa ser o da conta que autorizou o token do Gmail.
+# O nome é só o que aparece na caixa de entrada de quem recebe.
+REMETENTE_NOME = os.environ.get("REMETENTE_NOME", "Monitoramento Saneamento Quixadá").strip()
+REMETENTE_EMAIL = os.environ.get("REMETENTE_EMAIL", "").strip()
 # Opcional: usado só se nenhum destinatário estiver cadastrado no painel.
 EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO", "").strip()
 FUSO = ZoneInfo(os.environ.get("FUSO", "America/Fortaleza"))
@@ -76,6 +81,16 @@ def destinatarios(evento: str) -> list[str]:
     return emails
 
 
+def novo_email(para: list[str], assunto: str) -> EmailMessage:
+    msg = EmailMessage()
+    if REMETENTE_EMAIL:
+        usuario, dominio = REMETENTE_EMAIL.split("@", 1)
+        msg["From"] = Address(display_name=REMETENTE_NOME, username=usuario, domain=dominio)
+    msg["To"] = ", ".join(para)
+    msg["Subject"] = assunto
+    return msg
+
+
 CAMPOS_OBRIGATORIOS = {
     "desvio": ("sensor", "tipo", "medida", "min", "max", "timestamp"),
     "sensor_nao_cadastrado": ("sensor", "tipo", "medida", "timestamp"),
@@ -83,9 +98,7 @@ CAMPOS_OBRIGATORIOS = {
 
 
 def montar_email_cadastro(aviso: dict, para: list[str]) -> EmailMessage:
-    msg = EmailMessage()
-    msg["To"] = ", ".join(para)
-    msg["Subject"] = f"[Cadastro pendente] Sensor {aviso['sensor']} enviando dados sem cadastro"
+    msg = novo_email(para, f"[Cadastro pendente] Sensor {aviso['sensor']} enviando dados sem cadastro")
     msg.set_content(
         "Um sensor que não está cadastrado começou a enviar leituras.\n"
         "As leituras dele estão sendo DESCARTADAS até que seja cadastrado.\n\n"
@@ -105,9 +118,7 @@ def montar_email_desvio(alerta: dict, para: list[str]) -> EmailMessage:
     unidade = alerta.get("unidade", "")
     situacao = "abaixo" if alerta["medida"] < alerta["min"] else "acima"
 
-    msg = EmailMessage()
-    msg["To"] = ", ".join(para)
-    msg["Subject"] = f"[Alerta Saneamento] {nome_tipo} {situacao} da faixa - {alerta['sensor']}"
+    msg = novo_email(para, f"[Alerta Saneamento] {nome_tipo} {situacao} da faixa - {alerta['sensor']}")
     msg.set_content(
         "Foi detectada uma medida fora da faixa aceitável.\n\n"
         f"Sensor:   {alerta['sensor']}\n"
