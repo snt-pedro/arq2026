@@ -17,8 +17,9 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 dataDrift = container "Detector de Desvios (Data Drift)" "Consulta a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5) e, se a medida estiver fora dela, gera um alerta." "Cloud Run functions / Python" "Function"
                 filaAlertas = container "Fila de Alertas" "Guarda os alertas até que sejam notificados. Faz novas tentativas em caso de falha." "Cloud Tasks" "Fila"
                 notificador = container "Notificador por E-mail" "Monta e envia o e-mail de alerta." "Cloud Run functions / Python" "Function"
-                painel = container "Painel do Operador" "Tela web para ajustar as faixas, cadastrar sensores, resolver pendências e gerenciar destinatários e operadores. Só entram operadores autorizados." "Cloud Run / Python (Flask)" "Web"
-                configuracao = container "Banco de Configuração" "Guarda tipos de medida e faixas, sensores, sensores pendentes de cadastro, destinatários dos alertas e operadores autorizados." "Firestore" "Banco"
+                consulta = container "Consulta de Desvios" "API somente leitura (GET /desvios) que lista os desvios do mais recente ao mais antigo, com filtros por sensor, tipo, situação e data. É privada: só o painel e a equipe autorizada a chamam." "Cloud Run functions / Python" "Function"
+                painel = container "Painel do Operador" "Tela web para ajustar as faixas, cadastrar sensores, resolver pendências, gerenciar destinatários e operadores e consultar os desvios. Só entram operadores autorizados." "Cloud Run / Python (Flask)" "Web"
+                configuracao = container "Banco de Configuração" "Guarda tipos de medida e faixas, sensores, sensores pendentes de cadastro, destinatários dos alertas, operadores autorizados e os desvios registrados." "Firestore" "Banco"
                 cofre = container "Cofre de Credenciais" "Guarda as credenciais OAuth usadas para enviar e-mails pela conta do Gmail." "Secret Manager" "Cofre"
             }
         }
@@ -36,9 +37,11 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.notificador -> monitoramento.configuracao "Lê os destinatários do evento" "Firestore API"
         monitoramento.notificador -> gmail "Envia e-mail de alerta" "Gmail API (HTTPS)"
         operador -> gmail "Lê os alertas em"
-        operador -> monitoramento.painel "Cadastra sensores e ajusta faixas" "HTTPS"
+        operador -> monitoramento.painel "Cadastra sensores, ajusta faixas e consulta desvios" "HTTPS"
         monitoramento.painel -> loginGoogle "Autentica o operador" "OpenID Connect"
         monitoramento.painel -> monitoramento.configuracao "Lê e grava sensores e faixas; confere se o e-mail é de um operador" "Firestore API"
+        monitoramento.painel -> monitoramento.consulta "Pede a lista de desvios (token de identidade da conta do painel)" "HTTPS"
+        monitoramento.consulta -> monitoramento.configuracao "Lê os desvios (somente leitura)" "Firestore API"
         monitoramento.dataDrift -> monitoramento.configuracao "Consulta sensor e faixa; registra sensores pendentes" "Firestore API"
         sensores.simulador -> monitoramento.configuracao "Lista os sensores cadastrados" "Firestore API"
     }
@@ -85,6 +88,14 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             monitoramento.notificador -> gmail "Envia e-mail de cadastro pendente"
             operador -> monitoramento.painel "Cadastra o sensor"
             monitoramento.painel -> monitoramento.configuracao "Grava o sensor e remove de pendentes"
+            autoLayout lr
+        }
+
+        dynamic monitoramento "Fluxo-Consulta-Desvios" "O operador consulta o histórico de desvios no painel." {
+            operador -> monitoramento.painel "Abre a aba Desvios e aplica filtros"
+            monitoramento.painel -> monitoramento.configuracao "Confere se o e-mail é de um operador ativo"
+            monitoramento.painel -> monitoramento.consulta "Pede os desvios com o token da conta do painel"
+            monitoramento.consulta -> monitoramento.configuracao "Lê os desvios (filtra, ordena e limita)"
             autoLayout lr
         }
 
