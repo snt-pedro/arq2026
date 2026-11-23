@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %}Desvios{% endblock %}
+{% block conteudo %}
+<section>
+  <h2>Desvios registrados</h2>
+  <p class="muted">Leituras que saíram da faixa aceitável, das mais recentes para as mais antigas (até 50). Horários em UTC.</p>
+
+  <form class="filtros" method="get" action="{{ url_for('desvios') }}">
+    <div><label>Sensor</label>
+      <select name="sensor">
+        <option value="">Todos</option>
+        {% for id in sensores %}<option value="{{ id }}" {% if id == filtros.sensor %}selected{% endif %}>{{ id }}</option>{% endfor %}
+      </select>
+    </div>
+    <div><label>Tipo</label>
+      <select name="tipo">
+        <option value="">Todos</option>
+        {% for id, t in tipos.items() %}<option value="{{ id }}" {% if id == filtros.tipo %}selected{% endif %}>{{ t.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    <div><label>Situação</label>
+      <select name="situacao">
+        <option value="">Todas</option>
+        <option value="acima" {% if filtros.situacao == "acima" %}selected{% endif %}>Acima da faixa</option>
+        <option value="abaixo" {% if filtros.situacao == "abaixo" %}selected{% endif %}>Abaixo da faixa</option>
+      </select>
+    </div>
+    <div><label>Desde (UTC)</label><input type="datetime-local" name="desde" value="{{ filtros.desde }}"></div>
+    <div><button type="submit">Filtrar</button> <a href="{{ url_for('desvios') }}">Limpar</a></div>
+  </form>
+
+  {% if desvios is not none %}
+  <table>
+    <thead><tr><th>Detectado em</th><th>Sensor</th><th>Tipo</th><th>Medida</th><th>Faixa aceitável</th><th>Situação</th><th>Local</th></tr></thead>
+    <tbody>
+    {% for d in desvios %}
+      <tr>
+        <td>{{ (d.detectado_em or "")[:19]|replace("T", " ") }}</td>
+        <td><strong>{{ d.sensor }}</strong></td>
+        <td>{{ d.nome_tipo }}</td>
+        <td>{{ d.medida }} {{ d.unidade }}</td>
+        <td>{{ d.min }} a {{ d.max }} {{ d.unidade }}</td>
+        <td><span class="situacao {{ d.situacao }}">{{ "Acima da faixa" if d.situacao == "acima" else "Abaixo da faixa" }}</span></td>
+        <td>{{ d.local }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">Nenhum desvio encontrado para esses filtros.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

@@ -75,3 +75,115 @@ def test_operador_nao_desativa_a_si_mesmo(cliente, banco):
     resposta = post(cliente, f"/operadores/{EU}/alternar")
     assert "próprio acesso" in resposta.get_data(as_text=True)
     assert banco.dados["operadores"][EU]["ativo"] is True
+
+
+DESVIO = {
+    "id": "d1", "sensor": "ph-eta-01", "nome_tipo": "pH", "medida": 10.2, "unidade": "pH",
+    "min": 6.0, "max": 9.5, "situacao": "acima", "local": "ETA",
+    "detectado_em": "2026-11-22T10:00:00+00:00",
+}
+
+
+def test_desvios_exige_login(painel):
+    assert painel.app.test_client().get("/desvios").status_code == 302
+
+
+def test_desvios_mostra_o_que_a_consulta_devolve(cliente, painel, monkeypatch):
+    monkeypatch.setattr(painel, "buscar_desvios", lambda filtros: [DESVIO])
+    pagina = cliente.get("/desvios").get_data(as_text=True)
+    assert "10.2 pH" in pagina and "Acima da faixa" in pagina
+
+
+def test_desvios_repassa_so_filtros_conhecidos_e_preenchidos(cliente, painel, monkeypatch):
+    recebidos = []
+
+    def falsa(filtros):
+        recebidos.append(filtros)
+        return []
+
+    monkeypatch.setattr(painel, "buscar_desvios", falsa)
+    cliente.get("/desvios?sensor=ph-eta-01&tipo=&situacao=%20acima%20&limite=999&x=1")
+    assert recebidos == [{"sensor": "ph-eta-01", "situacao": "acima"}]
+
+
+def test_desvios_com_a_consulta_fora_do_ar(cliente, painel, monkeypatch):
+    def fora(filtros):
+        raise painel.ConsultaIndisponivel("HTTP 503")
+
+    monkeypatch.setattr(painel, "buscar_desvios", fora)
+    resposta = cliente.get("/desvios")
+    pagina = resposta.get_data(as_text=True)
+    assert resposta.status_code == 200
+    assert "Não foi possível consultar" in pagina
+    assert "Nenhum desvio" not in pagina  # não finge que está vazio
+
+
+def test_desvios_mostra_o_filtro_recusado_pela_consulta(cliente, painel, monkeypatch):
+    def recusa(filtros):
+        raise painel.FiltroInvalido("desde deve ser uma data ISO 8601")
+
+    monkeypatch.setattr(painel, "buscar_desvios", recusa)
+    assert "Filtro inválido: desde deve ser" in cliente.get("/desvios?desde=ontem").get_data(as_text=True)
+
+
+class RespostaFalsa:
+    def __init__(self, status, corpo=None):
+        self.status_code, self.ok, self._corpo = status, status < 400, corpo or {}
+
+    def json(self):
+        return self._corpo
+
+
+@pytest.fixture
+def chamada(painel, monkeypatch):
+    """Troca o token e o HTTP por falsos e guarda o que o painel enviou."""
+    enviado = {}
+
+    def token(requisicao, audiencia):
+        enviado["audiencia"] = audiencia
+        return "TOKEN"
+
+    def get(url, **kwargs):
+        enviado.update(url=url, **kwargs)
+        return enviado["resposta"]
+
+    monkeypatch.setattr(painel.id_token, "fetch_id_token", token)
+    monkeypatch.setattr(painel.requests, "get", get)
+    return enviado
+
+
+def test_buscar_desvios_autentica_com_token_de_identidade(painel, chamada):
+    chamada["resposta"] = RespostaFalsa(200, {"total": 1, "desvios": [DESVIO]})
+    assert painel.buscar_desvios({"sensor": "ph-eta-01"}) == [DESVIO]
+    assert chamada["audiencia"] == "https://consulta.example"
+    assert chamada["url"] == "https://consulta.example/desvios"
+    assert chamada["headers"] == {"Authorization": "Bearer TOKEN"}
+    assert chamada["params"] == {"sensor": "ph-eta-01"}
+
+
+def test_buscar_desvios_400_vira_filtro_invalido(painel, chamada):
+    chamada["resposta"] = RespostaFalsa(400, {"erro": "limite inválido"})
+    with pytest.raises(painel.FiltroInvalido, match="limite inválido"):
+        painel.buscar_desvios({})
+
+
+@pytest.mark.parametrize("status", [403, 500, 503])
+def test_buscar_desvios_outros_erros_viram_indisponivel(painel, chamada, status):
+    chamada["resposta"] = RespostaFalsa(status)
+    with pytest.raises(painel.ConsultaIndisponivel):
+        painel.buscar_desvios({})
+
+
+def test_buscar_desvios_sem_token_vira_indisponivel(painel, monkeypatch):
+    def sem_token(requisicao, audiencia):
+        raise painel.GoogleAuthError("sem servidor de metadados")
+
+    monkeypatch.setattr(painel.id_token, "fetch_id_token", sem_token)
+    with pytest.raises(painel.ConsultaIndisponivel):
+        painel.buscar_desvios({})
+
+
+def test_buscar_desvios_sem_url_configurada(painel, monkeypatch):
+    monkeypatch.setattr(painel, "URL_CONSULTA", "")
+    with pytest.raises(painel.ConsultaIndisponivel):
+        painel.buscar_desvios({})
