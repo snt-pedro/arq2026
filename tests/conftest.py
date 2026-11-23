@@ -77,12 +77,20 @@ def painel(banco, tarefas):
     return carregar("painel_app", "painel/app.py", banco, tarefas)
 
 
+@pytest.fixture
+def consulta(banco, tarefas):
+    return carregar("consulta_main", "functions/consulta/main.py", banco, tarefas)
+
+
 class Requisicao:
     """Imita o objeto `request` que o Functions Framework entrega."""
 
-    def __init__(self, corpo, cabecalhos=None):
+    def __init__(self, corpo, cabecalhos=None, metodo="POST", caminho="/", args=None):
         self._corpo = corpo
         self.headers = cabecalhos or {}
+        self.method = metodo
+        self.path = caminho
+        self.args = args or {}
 
     def get_json(self, silent=True):
         return self._corpo

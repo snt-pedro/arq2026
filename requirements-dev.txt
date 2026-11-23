@@ -1,5 +1,6 @@
 -r functions/simulador/requirements.txt
 -r functions/notificador/requirements.txt
+-r functions/consulta/requirements.txt
 -r painel/requirements.txt
 google-auth-oauthlib==1.*
 pytest==8.*

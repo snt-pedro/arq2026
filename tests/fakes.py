@@ -3,10 +3,13 @@
 Implementam apenas o que o código do projeto usa.
 """
 import copy
+import operator
 
 from google.api_core.exceptions import AlreadyExists, NotFound
 from google.cloud import tasks_v2
 from google.cloud.firestore_v1.transforms import Increment
+
+OPERADORES = {"==": operator.eq, ">=": operator.ge, ">": operator.gt, "<=": operator.le, "<": operator.lt}
 
 
 class FakeSnapshot:
@@ -54,22 +57,35 @@ class FakeDocRef:
 
 
 class FakeQuery:
-    def __init__(self, banco, colecao, filtros=(), limite=None):
-        self._banco, self._colecao, self._filtros, self._limite = banco, colecao, filtros, limite
+    def __init__(self, banco, colecao, filtros=(), limite=None, ordem=None):
+        self._banco, self._colecao, self._filtros = banco, colecao, filtros
+        self._limite, self._ordem = limite, ordem
 
     def where(self, filter):
-        return FakeQuery(self._banco, self._colecao, (*self._filtros, filter), self._limite)
+        return FakeQuery(self._banco, self._colecao, (*self._filtros, filter), self._limite, self._ordem)
+
+    def order_by(self, campo, direction="ASCENDING"):
+        return FakeQuery(self._banco, self._colecao, self._filtros, self._limite, (campo, direction))
 
     def limit(self, quantidade):
-        return FakeQuery(self._banco, self._colecao, self._filtros, quantidade)
+        return FakeQuery(self._banco, self._colecao, self._filtros, quantidade, self._ordem)
+
+    @staticmethod
+    def _confere(dados, filtro):
+        if filtro.field_path not in dados:
+            return False
+        return OPERADORES[filtro.op_string](dados[filtro.field_path], filtro.value)
 
     def stream(self):
         docs = self._banco.dados.get(self._colecao, {})
         resultado = [
             FakeSnapshot(doc_id, dados)
             for doc_id, dados in docs.items()
-            if all(dados.get(f.field_path) == f.value for f in self._filtros)
+            if all(self._confere(dados, f) for f in self._filtros)
         ]
+        if self._ordem:
+            campo, direcao = self._ordem
+            resultado.sort(key=lambda s: s.to_dict()[campo], reverse=direcao == "DESCENDING")
         return resultado[: self._limite] if self._limite else resultado
 
 

@@ -19,6 +19,7 @@ criar_sa() {
 
 criar_sa "$SA_FUNCOES"   "$SA_FUNCOES_EMAIL"   "Identidade das Cloud Functions"
 criar_sa "$SA_INVOCADOR" "$SA_INVOCADOR_EMAIL" "Invoca as Functions (Scheduler e Cloud Tasks)"
+criar_sa "$SA_CONSULTA"  "$SA_CONSULTA_EMAIL"  "Function de consulta (somente leitura)"
 
 # A conta recém-criada leva alguns segundos para ficar visível ao IAM.
 sleep 10
@@ -27,6 +28,13 @@ for papel in roles/cloudtasks.enqueuer roles/datastore.user roles/logging.logWri
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:$SA_FUNCOES_EMAIL" --role="$papel" --condition=None >/dev/null
   echo "$SA_FUNCOES_EMAIL <- $papel"
+done
+
+# A consulta só LÊ. Com o papel viewer, nem um erro no código consegue gravar.
+for papel in roles/datastore.viewer roles/logging.logWriter; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$SA_CONSULTA_EMAIL" --role="$papel" --condition=None >/dev/null
+  echo "$SA_CONSULTA_EMAIL <- $papel"
 done
 
 # Ao criar uma tarefa com token OIDC do sa-invocador, a Function precisa

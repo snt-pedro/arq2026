@@ -2,6 +2,7 @@
 # Configuração compartilhada por todos os scripts.
 # Os scripts carregam este arquivo sozinhos; para usar no terminal: source scripts/config.sh
 
+
 export PROJECT_ID="${PROJECT_ID:-arq2026}"
 export REGION="${REGION:-southamerica-east1}"
 export FUSO="America/Fortaleza"
@@ -14,8 +15,12 @@ export FILA_ALERTAS="fila-alertas"
 # Contas de serviço
 export SA_FUNCOES="sa-funcoes"        # identidade com que as Functions rodam
 export SA_INVOCADOR="sa-invocador"    # identidade usada pelo Scheduler e pelo Cloud Tasks para chamar as Functions
+#   sa-consulta  -> identidade da Function de consulta: só LÊ o Firestore
+#                   (papel viewer: não grava nem se o código tiver um erro).
 export SA_FUNCOES_EMAIL="${SA_FUNCOES}@${PROJECT_ID}.iam.gserviceaccount.com"
 export SA_INVOCADOR_EMAIL="${SA_INVOCADOR}@${PROJECT_ID}.iam.gserviceaccount.com"
+export SA_CONSULTA="sa-consulta"     # identidade da Function de consulta: só LÊ o Firestore
+export SA_CONSULTA_EMAIL="${SA_CONSULTA}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 # Segredo com as credenciais OAuth do Gmail
 export SEGREDO_GMAIL="gmail-oauth"
