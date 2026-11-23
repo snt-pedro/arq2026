@@ -6,6 +6,7 @@ Aplicação Flask (Cloud Run) onde o operador:
   - vê os sensores que estão enviando dados sem cadastro e os cadastra;
   - define quem recebe os e-mails de alerta (destinatários);
   - autoriza e desativa outros operadores.
+  - consulta o histórico de desvios (aba Desvios), pedindo à Function `consulta`;
 
 Autenticação: login com Google (OpenID Connect). Só entra quem tiver um
 documento ativo em `operadores/{email}` no Firestore.
@@ -18,16 +19,21 @@ import secrets
 from datetime import UTC, datetime
 from functools import wraps
 
+import requests
 from authlib.integrations.flask_client import OAuth
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from google.api_core.exceptions import AlreadyExists
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as RequisicaoGoogle
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
+from google.oauth2 import id_token
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 PROJECT_ID = os.environ["PROJECT_ID"]
 LOCAL = os.environ.get("AMBIENTE") == "local"
 OAUTH = json.loads(os.environ["OAUTH_PAINEL"])  # {"client_id": ..., "client_secret": ...}
+URL_CONSULTA = os.environ.get("URL_CONSULTA", "")  # Function `consulta`: privada, exige token de identidade
 
 app = Flask(__name__)
 # O Cloud Run termina o HTTPS antes do Flask; sem isto, as URLs geradas sairiam com http://
@@ -384,6 +390,69 @@ def alternar_operador(email):
     log("INFO", "Operador " + ("reativado" if ativo else "desativado"), operador=email, por=email_operador())
     flash(f"{email} {'reativado' if ativo else 'desativado'}.", "ok")
     return redirect(url_for("inicio"))
+
+
+# ---------------------------------------------------------------- desvios (via Function `consulta`)
+
+FILTROS_DESVIOS = ("sensor", "tipo", "situacao", "desde")
+
+
+class ConsultaIndisponivel(Exception):
+    """A Function `consulta` não respondeu: fora do ar, sem permissão ou URL não configurada."""
+
+
+class FiltroInvalido(ValueError):
+    """A `consulta` recusou um filtro (HTTP 400); a mensagem é dela e serve para o operador."""
+
+
+def buscar_desvios(filtros: dict) -> list[dict]:
+    """Pede os desvios à Function `consulta`, que é privada.
+
+    O painel prova quem é com um token de identidade da sua conta de serviço
+    (sa-painel), que o Cloud Run fornece sozinho. Fora do GCP (AMBIENTE=local)
+    não há esse token, e a aba mostra "indisponível".
+    """
+    if not URL_CONSULTA:
+        raise ConsultaIndisponivel("URL_CONSULTA não configurada")
+    try:
+        token = id_token.fetch_id_token(RequisicaoGoogle(), URL_CONSULTA)
+        resposta = requests.get(
+            f"{URL_CONSULTA}/desvios", params=filtros, headers={"Authorization": f"Bearer {token}"}, timeout=10
+        )
+    except (GoogleAuthError, requests.RequestException) as erro:
+        raise ConsultaIndisponivel(str(erro)) from erro
+
+    if resposta.status_code == 400:
+        try:
+            mensagem = resposta.json().get("erro", "filtro inválido")
+        except ValueError:
+            mensagem = "filtro inválido"
+        raise FiltroInvalido(mensagem)
+    if not resposta.ok:
+        raise ConsultaIndisponivel(f"a consulta respondeu HTTP {resposta.status_code}")
+    return resposta.json()["desvios"]
+
+
+@app.get("/desvios")
+@login_obrigatorio
+def desvios():
+    # Só repassamos os filtros conhecidos e preenchidos: o que vem da URL não vai direto para a consulta.
+    filtros = {c: request.args[c].strip() for c in FILTROS_DESVIOS if request.args.get(c, "").strip()}
+    lista = None  # None = não deu para consultar (diferente de "consultou e não há nada")
+    try:
+        lista = buscar_desvios(filtros)
+    except FiltroInvalido as erro:
+        flash(f"Filtro inválido: {erro}", "erro")
+    except ConsultaIndisponivel as erro:
+        log("ERROR", "Consulta de desvios indisponível", motivo=str(erro), por=email_operador())
+        flash("Não foi possível consultar os desvios agora. Tente de novo em instantes.", "erro")
+    return render_template(
+        "desvios.html",
+        desvios=lista,
+        filtros=filtros,
+        sensores=sorted(d.id for d in db.collection("sensores").stream()),
+        tipos={d.id: d.to_dict() for d in db.collection("tipos_medida").stream()},
+    )
 
 
 if __name__ == "__main__":

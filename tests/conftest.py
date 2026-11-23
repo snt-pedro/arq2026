@@ -22,6 +22,7 @@ AMBIENTE = {
     "SA_INVOCADOR": "sa-invocador@projeto-teste.iam.gserviceaccount.com",
     "URL_DATA_DRIFT": "https://data-drift.example",
     "URL_NOTIFICADOR": "https://notificador.example",
+    "URL_CONSULTA": "https://consulta.example",
     "FLASK_SECRET_KEY": "chave-de-teste",
     "OAUTH_PAINEL": '{"client_id": "id", "client_secret": "segredo"}',
     "AMBIENTE": "local",

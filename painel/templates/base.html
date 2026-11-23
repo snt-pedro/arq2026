@@ -32,12 +32,26 @@
     .muted { color: #5b6475; font-size: .9rem; }
     .novo { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; align-items: end; margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--borda); }
     .novo label { font-size: .8rem; color: #5b6475; display: block; }
+    header nav { display: inline-block; margin-left: 1rem; }
+    header nav a { margin-left: 1rem; font-weight: 400; opacity: .85; }
+    header nav a.ativa { font-weight: 600; opacity: 1; text-decoration: underline; }
+    .filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; align-items: end; margin-bottom: 1rem; }
+    .filtros label { font-size: .8rem; color: #5b6475; display: block; }
+    .situacao { font-weight: 600; } .situacao.acima { color: var(--erro); } .situacao.abaixo { color: var(--alerta); }
     footer { text-align: center; padding: 1rem; } footer a { color: #5b6475; }
   </style>
 </head>
 <body>
-  <header>
-    <a href="{{ url_for('inicio') }}">Monitoramento da Rede · Saneamento Quixadá</a>
+   <header>
+    <div>
+      <a href="{{ url_for('inicio') }}">Monitoramento da Rede · Saneamento Quixadá</a>
+      {% if operador %}
+      <nav>
+        <a href="{{ url_for('inicio') }}" class="{{ 'ativa' if request.endpoint == 'inicio' else '' }}">Painel</a>
+        <a href="{{ url_for('desvios') }}" class="{{ 'ativa' if request.endpoint == 'desvios' else '' }}">Desvios</a>
+      </nav>
+      {% endif %}
+    </div>
     {% if operador %}
       <span>{{ operador.nome }}
         <form method="post" action="{{ url_for('logout') }}">
