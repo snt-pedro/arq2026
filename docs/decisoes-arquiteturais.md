@@ -1,0 +1,151 @@
+# Decisões arquiteturais (ADRs)
+
+Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fizemos) e **consequências** (o que ganhamos e o que aceitamos perder).
+
+| # | Decisão | Situação |
+|---|---|---|
+| 1 | [Estilos: Serverless + Orientado a Eventos](#adr-1-estilos-serverless--orientado-a-eventos) | Aceita |
+| 2 | [Cloud Tasks como canal dos eventos](#adr-2-cloud-tasks-como-canal-dos-eventos) | Aceita |
+| 3 | [Entrega "ao menos uma vez" e idempotência](#adr-3-entrega-ao-menos-uma-vez-e-idempotência) | Aceita |
+| 4 | [Faixas, sensores e destinatários no Firestore](#adr-4-faixas-sensores-e-destinatários-no-firestore) | Aceita |
+| 5 | [Sensor sem cadastro: descarta e avisa uma vez](#adr-5-sensor-sem-cadastro-descarta-e-avisa-uma-vez) | Aceita |
+| 6 | [E-mail pela Gmail API](#adr-6-e-mail-pela-gmail-api) | Aceita |
+| 7 | [Segurança: tudo privado e permissões mínimas](#adr-7-segurança-tudo-privado-e-permissões-mínimas) | Aceita |
+| 8 | [Painel em us-central1](#adr-8-painel-em-us-central1) | Aceita |
+| 9 | [CI/CD sem chave JSON](#adr-9-cicd-sem-chave-json) | Aceita |
+| Q1 | [Quem grava o histórico de desvios?](#q1-quem-grava-o-histórico-de-desvios) | **Em aberto** |
+| Q2 | [Como evitar uma enxurrada de e-mails?](#q2-como-evitar-uma-enxurrada-de-e-mails) | **Em aberto** |
+
+---
+
+## ADR 1: Estilos: Serverless + Orientado a Eventos
+
+**Contexto.** O domínio sorteado foi *Monitoramento Climático / IoT*, indicado para Event-Driven e Serverless. Aplicamos ao saneamento de Quixadá: sensores na rede de água medem pH, cloro, turbidez, pressão e vazão. As leituras chegam em rajadas (a cada 5 min) e ficam paradas no resto do tempo.
+
+**Decisão.** Usar os dois estilos juntos:
+
+- **Orientado a eventos:** cada leitura e cada alerta é um evento. Processadores independentes (simulador → detector → notificador) se comunicam só por filas persistentes, de forma assíncrona.
+- **Serverless:** cada processador é uma Cloud Run function (FaaS). Filas, banco, agendador e cofre são serviços gerenciados (BaaS). A equipe não cria nem mantém nenhum servidor.
+
+**Consequências.**
+
+- (+) Paga só pelo uso. Sem leituras, nenhuma instância fica ligada (escala a zero).
+- (+) Cada Function escala sozinha e pode ser publicada separadamente.
+- (+) Uma falha no notificador não para a detecção: os alertas esperam na fila.
+- (-) **Cold start:** a primeira chamada após um tempo parado demora alguns segundos. Aceitável: um alerta de saneamento não precisa chegar em milissegundos.
+- (-) **Dependência de provedor:** Cloud Tasks, Firestore e Secret Manager são do Google. A regra de negócio, porém, é Python comum, e o `functions-framework` é aberto.
+- (-) Depurar é mais difícil, porque o caminho de uma leitura passa por várias Functions. Mitigação: logs estruturados em JSON com o campo `severity`.
+
+## ADR 2: Cloud Tasks como canal dos eventos
+
+**Contexto.** Precisávamos de um canal que (a) guardasse o evento até ele ser processado, (b) tentasse de novo em caso de erro, (c) chamasse Functions **privadas** com autenticação e (d) ajudasse a evitar alertas duplicados. As opções no GCP eram Pub/Sub e Cloud Tasks.
+
+**Decisão.** Duas filas do Cloud Tasks: `fila-leituras` (simulador → detector) e `fila-alertas` (detector → notificador).
+
+- A política de novas tentativas é configurada por fila: até 20 tentativas, espera de 10 s a 5 min.
+- A entrega é por HTTP *push* com token OIDC da conta `sa-invocador`.
+- Uma tarefa pode ter **nome**. Um nome repetido é recusado, e usamos isso para não duplicar alertas (ADR 3).
+
+**Consequências.**
+
+- (+) Fila persistente: o evento só sai da fila quando o consumidor responde 2xx. É a técnica de "filas persistentes" contra perda de dados vista em aula.
+- (-) **Canal ponto a ponto:** o produtor conhece o endereço do consumidor (`URL_DATA_DRIFT`, `URL_NOTIFICADOR`). Por isso a topologia é uma **cadeia de processadores ligados por filas**, e não um *broker* de publicação e assinatura. Para um segundo consumidor do mesmo evento, o produtor precisaria criar uma segunda tarefa. Com Pub/Sub, bastaria uma nova assinatura (ver Q1).
+- (-) Não há *dead-letter queue*. Depois de 20 tentativas (cerca de 1h15), a tarefa é descartada e só sobra o registro no log.
+
+## ADR 3: Entrega "ao menos uma vez" e idempotência
+
+**Contexto.** Com novas tentativas, o mesmo evento pode chegar mais de uma vez. Algumas falhas são temporárias (Firestore fora do ar), outras são permanentes (leitura malformada).
+
+**Decisão.**
+
+- **Erro temporário:** a exceção vira resposta 5xx e a fila tenta de novo.
+- **Erro permanente** (leitura inválida, sensor sem cadastro, sensor inativo): responde 200 e registra no log. Tentar de novo não resolveria.
+- **Alerta sem duplicar:** o nome da tarefa de alerta é um hash de `sensor|tipo|timestamp`. Se a mesma leitura for reprocessada, o Cloud Tasks recusa o nome repetido.
+- **Sem destinatário cadastrado:** o notificador responde 503, para o alerta não se perder enquanto ninguém é cadastrado.
+
+**Consequências.**
+
+- (+) Nenhuma leitura fora da faixa se perde por falha temporária.
+- (-) Se o notificador cair **depois** de enviar e **antes** de responder, o e-mail sai duas vezes. É o custo aceito dessa garantia.
+- (-) A proteção por nome de tarefa vale só durante a janela de deduplicação do Cloud Tasks, não para sempre.
+
+## ADR 4: Faixas, sensores e destinatários no Firestore
+
+**Contexto.** As faixas aceitáveis mudam (norma nova, ajuste de operação) e os sensores são instalados e retirados. Valores fixos no código exigiriam um novo deploy a cada mudança.
+
+**Decisão.** Tudo fica no Firestore e é editado pelo Painel do Operador: `tipos_medida` (faixa por tipo), `sensores`, `destinatarios` e `operadores`. O script `05_popular_firestore.py` faz só a carga inicial. As faixas iniciais seguem a Portaria GM/MS 888/2021 (água tratada) e a NBR 12218 (pressão na rede).
+
+**Consequências.**
+
+- (+) Uma nova faixa vale já na próxima leitura, sem deploy.
+- (-) O detector faz duas leituras no Firestore por evento (sensor e tipo). O volume é baixo, então o custo é aceitável.
+- (-) Um banco compartilhado entre as Functions as torna um único **quantum** de implantação: uma mudança de esquema afeta várias delas.
+
+## ADR 5: Sensor sem cadastro: descarta e avisa uma vez
+
+**Contexto.** Um sensor recém-instalado pode começar a enviar dados antes de ser cadastrado. Sem faixa conhecida, a leitura não pode ser avaliada. Um e-mail por leitura lotaria a caixa do operador.
+
+**Decisão.** A leitura é descartada. O sensor é registrado em `sensores_pendentes` numa **transação** do Firestore, e o operador recebe **um** aviso por episódio. O episódio termina quando o painel cadastra o sensor (a pendência vira `resolvido`). Se o sensor for descadastrado e voltar a enviar, começa um novo episódio e o aviso é enviado de novo.
+
+**Consequências.**
+
+- (+) O operador é avisado sem ser inundado e vê as pendências no painel.
+- (-) As leituras desse sensor antes do cadastro são perdidas de propósito.
+
+## ADR 6: E-mail pela Gmail API
+
+**Contexto.** O alerta precisa chegar por e-mail. As opções eram SMTP com senha de app ou a Gmail API.
+
+**Decisão.** Usar a Gmail API com OAuth e o escopo mínimo `gmail.send`. O *refresh token* da conta `saneamento.quixada@gmail.com` fica no Secret Manager (`gmail-oauth`). O app OAuth está publicado, então o token não expira por tempo.
+
+**Consequências.**
+
+- (+) Nenhuma senha no código nem em variável de ambiente. O acesso pode ser revogado na conta Google.
+- (+) Comunicação por HTTPS, igual ao resto do sistema.
+- (-) Depende de uma conta Gmail e das cotas de envio dela.
+
+## ADR 7: Segurança: tudo privado e permissões mínimas
+
+**Decisão.**
+
+- Todas as Functions são privadas (`--no-allow-unauthenticated`). Só `sa-invocador` (Scheduler e Cloud Tasks) as chama; a consulta é chamada só por `sa-painel`.
+- Contas de serviço com o mínimo: `sa-funcoes` (enfileira, lê e grava Firestore, lê o segredo); `sa-consulta` (apenas `datastore.viewer`: nem um erro no código consegue gravar).
+- Painel: login com Google (OIDC). O e-mail precisa estar ativo em `operadores`, e isso é conferido **a cada requisição**: um operador desativado perde o acesso na hora. Todo POST exige token CSRF.
+
+**Consequências.** (+) Um invasor não consegue injetar leituras nem disparar e-mails chamando as URLs. (-) Para testar uma Function à mão, é preciso um token de identidade.
+
+## ADR 8: Painel em us-central1
+
+**Contexto.** Queríamos o painel num domínio próprio (`painel.pedrosantana.com.br`). O mapeamento de domínio do Cloud Run não existe em `southamerica-east1`.
+
+**Decisão.** O painel roda em `us-central1`. O resto continua em São Paulo.
+
+**Consequências.** (-) Cada acesso do painel ao Firestore cruza regiões e fica um pouco mais lento. Para uma tela de administração, é imperceptível.
+
+## ADR 9: CI/CD sem chave JSON
+
+**Decisão.** O GitHub Actions roda ruff, pytest e shellcheck em todo push e pull request. Em push na `main`, publica só o que mudou (Functions e/ou painel). A autenticação no GCP usa Workload Identity Federation, restrita a `snt-pedro/arq2026` na `main`. Filas, contas, segredos, Scheduler e domínio continuam nos scripts manuais (`scripts/00` a `14`), todos idempotentes.
+
+**Consequências.** (+) Nenhuma credencial no repositório. (-) Mudança de infraestrutura exige rodar o script à mão.
+
+---
+
+## Q1: Quem grava o histórico de desvios?
+
+**Situação atual.** A Function `consulta` e a aba *Desvios* do painel leem a coleção `desvios`, mas **nenhuma parte do fluxo grava nela**. Os únicos dados são de exemplo (`scripts/14_desvios_exemplo.py`). Na demonstração, um desvio novo chega por e-mail mas não aparece na aba.
+
+**Opções.**
+
+- **A. O detector grava.** Antes de enfileirar o alerta, `data_drift` cria `desvios/{id_alerta}` com o mesmo nome da tarefa, sem duplicar. São poucas linhas, e a conta `sa-funcoes` já tem permissão.
+- **B. Nova Function `historico` atrás de uma terceira fila.** O detector passa a criar duas tarefas. Mostra mais um consumidor, mas o produtor continua precisando conhecê-lo (ADR 2).
+- **C. Trocar a `fila-alertas` por um tópico Pub/Sub** com duas assinaturas: notificador e `historico`. É o *broadcast* da topologia broker: um consumidor novo entra sem mudar o detector. É a opção mais trabalhosa: muda filas, permissões e a deduplicação.
+
+**Recomendação.** A, para fechar a conformidade código × diagramas antes de 01/12. C, se o grupo quiser demonstrar a topologia broker na apresentação. Ao decidir, transformar esta seção em ADR 10.
+
+## Q2: Como evitar uma enxurrada de e-mails?
+
+**Situação atual.** Cada leitura fora da faixa gera um e-mail. Um sensor que fique fora da faixa gera um e-mail a cada 5 minutos, até voltar ao normal.
+
+**Opções.** (a) O detector só alerta na **mudança** de normal para fora da faixa, guardando o último estado do sensor. (b) O notificador manda no máximo um e-mail por sensor a cada X minutos.
+
+**Recomendação.** (a): a regra fica no domínio e reaproveita o padrão já usado em `sensores_pendentes`.

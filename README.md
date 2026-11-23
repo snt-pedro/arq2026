@@ -7,7 +7,17 @@ Cloud Scheduler → simulador → [fila-leituras] → data-drift → [fila-alert
                       ↘──────────── Firestore (sensores e faixas) ←──────────↙
 ```
 
-O modelo C4 está em `docs/c4/workspace.dsl`. Para ver os diagramas, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/).
+O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que também consulta o histórico de desvios pela Function `consulta`.
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [`docs/c4/workspace.dsl`](docs/c4/workspace.dsl) | Modelo C4 no Structurizr: Contexto, Containers, Componentes, Implantação e fluxos dinâmicos. Para ver, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/). |
+| [`docs/c4/codigo.md`](docs/c4/codigo.md) | Nível 4 (Código): formato dos eventos, modelo de dados, um diagrama por módulo e a sequência do fluxo principal. |
+| [`docs/visoes-4+1.md`](docs/visoes-4+1.md) | Onde está cada visão do Modelo 4+1 e os casos de uso. |
+| [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs) e questões em aberto. |
+| [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Quem fez o quê. |
 
 ## Estrutura
 
@@ -16,11 +26,12 @@ O modelo C4 está em `docs/c4/workspace.dsl`. Para ver os diagramas, cole o arqu
 | `functions/simulador` | Gera uma leitura para cada sensor ativo e enfileira. |
 | `functions/data_drift` | Confere o sensor e a faixa do tipo; se estiver fora, enfileira um alerta. |
 | `functions/notificador` | Envia o e-mail de alerta pela Gmail API. |
-| `painel/` | Painel do Operador (Flask no Cloud Run): faixas, sensores, pendências, destinatários e operadores. |
+| `functions/consulta` | `GET /desvios`: lista os desvios, somente leitura e privada. |
+| `painel/` | Painel do Operador (Flask no Cloud Run): faixas, sensores, pendências, destinatários, operadores e aba Desvios. |
 | `tests/` | Testes automatizados (Firestore e Cloud Tasks simulados em memória). |
 | `.github/workflows/` | CI/CD no GitHub Actions. |
 | `scripts/` | Criação da infraestrutura, em ordem numérica. |
-| `docs/c4/` | Modelo C4 (Structurizr DSL). |
+| `docs/` | Modelo C4, decisões arquiteturais, visões 4+1 e divisão de atividades. |
 
 ## Implantação (no WSL)
 
@@ -41,6 +52,8 @@ bash scripts/04_segredo_gmail.sh token_gmail.json && rm token_gmail.json
 python scripts/05_popular_firestore.py                   # carga inicial de tipos e sensores
 bash scripts/06_deploy_functions.sh
 bash scripts/07_scheduler.sh
+bash scripts/13_firestore_indices.sh                     # índices compostos usados pela consulta
+python scripts/14_desvios_exemplo.py                     # opcional: desvios de exemplo para a aba Desvios
 ```
 
 ### Painel do Operador
@@ -54,7 +67,7 @@ python scripts/adicionar_operador.py seu-email@gmail.com "Seu Nome"
 
 O painel é público na rede, mas só operadores cadastrados em `operadores/{email}` conseguem entrar. As páginas `/`, `/privacidade` e `/termos` são públicas e servem de página inicial, política de privacidade e termos de serviço no Branding do OAuth.
 
-Depois do primeiro acesso, os destinatários dos e-mails e os demais operadores são cadastrados pelo próprio painel. Enquanto não houver destinatário, os alertas ficam na fila sendo tentados de novo.
+Depois do primeiro acesso, os destinatários dos e-mails e os demais operadores são cadastrados pelo próprio painel. Enquanto não houver destinatário, os alertas ficam na fila sendo tentados de novo, por até 20 tentativas (cerca de 1h15). Depois disso, são descartados.
 
 O painel roda em `us-central1` porque o mapeamento de domínio do Cloud Run não existe em São Paulo. Para o domínio próprio: `bash scripts/11_dominio_painel.sh`.
 
