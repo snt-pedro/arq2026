@@ -13,6 +13,10 @@ vez. Por isso:
   - O alerta recebe um nome derivado da leitura. Se a leitura for reprocessada,
     o Cloud Tasks recusa o nome repetido e o alerta não é duplicado.
 
+Histórico: cada desvio também é gravado em `desvios/{id do alerta}`, a coleção
+que a Function `consulta` e a aba Desvios do painel leem (ADR 10). O ID é o
+mesmo nome da tarefa do alerta, então reprocessar a leitura não duplica nada.
+
 Sensor não cadastrado: a leitura é descartada, mas o sensor é registrado em
 `sensores_pendentes` e o operador recebe UM aviso por sensor (não um por
 leitura). Se o sensor for cadastrado e depois descadastrado, avisa de novo.
@@ -34,6 +38,9 @@ URL_NOTIFICADOR = os.environ["URL_NOTIFICADOR"]
 SA_INVOCADOR = os.environ["SA_INVOCADOR"]
 
 CAMPOS_OBRIGATORIOS = ("sensor", "tipo", "medida", "unidade", "timestamp")
+CAMPOS_DESVIO = (
+    "sensor", "tipo", "nome_tipo", "medida", "unidade", "min", "max", "local", "timestamp", "detectado_em",
+)
 
 db = firestore.Client(project=PROJECT_ID)
 tasks = tasks_v2.CloudTasksClient()
@@ -71,6 +78,21 @@ def enfileirar_alerta(alerta: dict, id_alerta: str) -> bool:
     )
     try:
         tasks.create_task(parent=CAMINHO_FILA, task=tarefa)
+        return True
+    except AlreadyExists:
+        return False
+
+
+def registrar_desvio(id_alerta: str, alerta: dict) -> bool:
+    """Grava o desvio no histórico. Retorna False se ele já estava gravado.
+
+    Usa create() (e não set()) para que uma entrega repetida não sobrescreva o
+    `detectado_em` original. Qualquer outro erro sobe e vira 500.
+    """
+    desvio = {campo: alerta[campo] for campo in CAMPOS_DESVIO}
+    desvio["situacao"] = "abaixo" if alerta["medida"] < alerta["min"] else "acima"
+    try:
+        db.collection("desvios").document(id_alerta).create(desvio)
         return True
     except AlreadyExists:
         return False
@@ -186,6 +208,9 @@ def detectar(request):
         "evento": "desvio",
     }
     id_alerta = id_tarefa("alerta", leitura["sensor"], leitura["tipo"], leitura["timestamp"])
+    # Grava antes de enfileirar: se a fila falhar, a nova tentativa acha o
+    # desvio já gravado (sem duplicar) e só enfileira o alerta.
+    registrar_desvio(id_alerta, alerta)
     novo = enfileirar_alerta(alerta, id_alerta)
     log(
         "WARNING",

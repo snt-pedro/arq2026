@@ -1,5 +1,7 @@
-"""Carga de desvios de EXEMPLO, para demonstrar a Function `consulta` antes de
-existir quem grave desvios de verdade.
+"""Carga de desvios de EXEMPLO, para a aba Desvios não começar vazia.
+
+Os desvios reais são gravados pelo Detector (data_drift), ver ADR 10. Este
+script só acrescenta um histórico de demonstração.
 
 Os documentos têm ID fixo (`exemplo-01`, `exemplo-02`...), então rodar de novo
 só os regrava, com datas recentes. Para apagá-los:
@@ -42,7 +44,7 @@ OCORRENCIAS = [
 
 
 def montar_exemplos(agora: datetime) -> dict[str, dict]:
-    """Mesmo formato que o histórico vai gravar: instantes em ISO 8601, UTC."""
+    """Mesmo formato que o data_drift grava: instantes em ISO 8601, UTC."""
     exemplos = {}
     for numero, (horas, sensor, medida) in enumerate(OCORRENCIAS, start=1):
         tipo, nome_tipo, unidade, minimo, maximo, local = SENSORES[sensor]
