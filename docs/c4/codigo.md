@@ -98,6 +98,15 @@ classDiagram
         +str nome
         +bool ativo
     }
+    class EstadoSensor {
+        <<Firestore: estado_sensores/sensor>>
+        +bool fora_da_faixa
+        +str inicio_episodio
+        +str id_alerta
+        +bool operador_avisado
+        +int episodios
+        +str ultimo_timestamp
+    }
     class Desvio {
         <<Firestore: desvios/id>>
         +str sensor
@@ -115,6 +124,8 @@ classDiagram
 
     Alerta ..> Leitura : copia os campos
     Desvio ..> Alerta : mesmo ID e mesmos campos
+    EstadoSensor ..> Sensor : um por sensor
+    EstadoSensor ..> Alerta : um por episódio
     AvisoCadastro ..> Leitura : copia os campos
     Sensor --> TipoMedida : tipo
     Leitura ..> Sensor : sensor
@@ -164,6 +175,9 @@ classDiagram
         -registrar_sensor_pendente(leitura) None
         -_atualizar_pendente(transacao, ref, leitura, agora) dict
         -registrar_desvio(id_alerta, alerta) bool
+        -atualizar_estado(leitura, fora, id_alerta) dict
+        -_atualizar_estado(transacao, ref, leitura, fora, id_alerta) dict
+        -marcar_avisado(sensor) None
         -enfileirar_alerta(alerta, id_alerta) bool
         -id_tarefa(prefixo, partes) str
         -log(severidade, mensagem, campos) None
@@ -177,7 +191,7 @@ classDiagram
         +collection(nome)
         +transaction()
     }
-    data_drift ..> FirestoreClient : lê sensores e tipos_medida, grava sensores_pendentes e desvios
+    data_drift ..> FirestoreClient : lê sensores e tipos_medida, grava sensores_pendentes, desvios e estado_sensores
     data_drift ..> CloudTasksClient : cria tarefa nomeada em fila-alertas
 ```
 
@@ -186,8 +200,12 @@ Decisões dentro de `detectar()`, na ordem:
 1. Corpo sem os 5 campos ou medida não numérica → `descartar()` (200).
 2. Sensor não existe → `registrar_sensor_pendente()` e `descartar()` (200).
 3. Sensor inativo, tipo diferente do cadastrado ou tipo sem faixa → `descartar()` (200).
-4. `min <= medida <= max` → só log (200).
-5. Fora da faixa → calcula `id_alerta = id_tarefa("alerta", sensor, tipo, timestamp)`, chama `registrar_desvio()` (grava `desvios/{id_alerta}` com `create()`; se já existe, segue) e depois `enfileirar_alerta()` (200). Gravar antes de enfileirar garante que, se a fila falhar, a nova tentativa só enfileira o alerta, sem duplicar o desvio.
+4. Atualiza o estado do sensor com `atualizar_estado()` (transação em `estado_sensores`). Leitura mais antiga que a última vista não muda nada. Sensor normal que sai da faixa abre um episódio; sensor fora que volta fecha o episódio.
+5. `min <= medida <= max` → só log (200).
+6. Fora da faixa → `registrar_desvio()` grava `desvios/{id_alerta}` com `create()` (se já existe, segue). Toda leitura fora da faixa entra no histórico.
+7. Se o episódio já foi avisado → "desvio registrado", sem e-mail (200). Senão → `enfileirar_alerta()` com o `id_alerta` da **primeira** leitura do episódio e, depois, `marcar_avisado()` (200). Assim, um sensor fora da faixa por horas gera um e-mail só (ADR 12).
+
+Gravar antes de enfileirar e marcar o aviso só depois garante que, se a fila falhar, a nova tentativa enfileira o alerta sem duplicar o desvio nem o e-mail.
 
 Qualquer exceção do Firestore ou do Cloud Tasks não é tratada de propósito: vira 500 e a fila tenta de novo.
 
@@ -266,6 +284,7 @@ classDiagram
     }
     class GestaoRede["Faixas e Sensores"] {
         <<seção de app.py>>
+        +painel()
         +salvar_tipo()
         +excluir_tipo(id_tipo)
         +salvar_sensor()
@@ -278,6 +297,12 @@ classDiagram
         +excluir_destinatario(email)
         +adicionar_operador()
         +alternar_operador(email)
+    }
+    class PaginasPublicas["Páginas Públicas"] {
+        <<seção de app.py>>
+        +inicio()
+        +privacidade()
+        +termos()
     }
     class AbaDesvios["Aba Desvios"] {
         <<seção de app.py>>
@@ -297,7 +322,7 @@ classDiagram
     AbaDesvios ..> FiltroInvalido : lança
 ```
 
-`+` aqui é uma rota HTTP do Flask. As telas ficam em `painel/templates/` (Jinja2).
+`+` aqui é uma rota HTTP do Flask. As Páginas Públicas não usam `@login_obrigatorio`. `painel()` é a tela principal, que lista tudo o que as seções editam. As telas ficam em `painel/templates/` (Jinja2).
 
 ## 7. Sequência do fluxo principal (leitura fora da faixa até o e-mail)
 
@@ -323,14 +348,20 @@ sequenceDiagram
 
     FL->>DD: POST leitura (token OIDC)
     DD->>FS: sensores/{id} e tipos_medida/{tipo}
+    DD->>FS: estado_sensores/{sensor} (transação: abre ou fecha o episódio)
     alt dentro da faixa
         DD-->>FL: 200 ok
     else fora da faixa
         DD->>FS: desvios/{id_alerta}.create(desvio)
         Note over DD,FS: já existe (entrega repetida): segue sem sobrescrever
-        DD->>FA: create_task(nome = hash(sensor, tipo, timestamp))
-        Note over DD,FA: nome repetido gera AlreadyExists: o alerta não duplica
-        DD-->>FL: 200 alerta enfileirado
+        alt episódio já avisado
+            DD-->>FL: 200 desvio registrado (sem e-mail)
+        else sensor acabou de sair da faixa
+            DD->>FA: create_task(nome = id_alerta do episódio)
+            Note over DD,FA: nome repetido gera AlreadyExists: o alerta não duplica
+            DD->>FS: estado_sensores/{sensor}.operador_avisado = true
+            DD-->>FL: 200 alerta enfileirado
+        end
     end
 
     FA->>NT: POST alerta (token OIDC)

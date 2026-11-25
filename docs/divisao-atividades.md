@@ -22,7 +22,6 @@ Equipe de 5 pessoas. Cada pessoa é responsável por uma parte do fluxo e pelos 
 
 | Pendência | Responsável |
 |---|---|
-| Q2: evitar e-mail repetido quando o sensor fica fora da faixa | Pessoas 2 e 3 |
 | Validar o `workspace.dsl` no Structurizr e conferir código × diagramas | Pessoa 5 |
 
 ## Cronograma da disciplina
@@ -31,4 +30,4 @@ Equipe de 5 pessoas. Cada pessoa é responsável por uma parte do fluxo e pelos 
 |---|---|---|
 | 16 e 17/11 | Domínio, funcionalidades, estilos, repositório, diagramas de Contexto e Container | Feito |
 | 23 e 24/11 | Diagramas de Componentes e Código | Feito (`C3-*` e `docs/c4/codigo.md`) |
-| 01, 07 e 08/12 | Código rodando, conformidade com os diagramas e apresentação | Em andamento (Q1 resolvida no ADR 10; falta a Q2) |
+| 01, 07 e 08/12 | Código rodando, conformidade com os diagramas e apresentação | Em andamento (Q1 e Q2 resolvidas nos ADRs 10 e 12) |
