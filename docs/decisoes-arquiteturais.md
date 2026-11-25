@@ -13,7 +13,8 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 | 7 | [Segurança: tudo privado e permissões mínimas](#adr-7-segurança-tudo-privado-e-permissões-mínimas) | Aceita |
 | 8 | [Painel em us-central1](#adr-8-painel-em-us-central1) | Aceita |
 | 9 | [CI/CD sem chave JSON](#adr-9-cicd-sem-chave-json) | Aceita |
-| Q1 | [Quem grava o histórico de desvios?](#q1-quem-grava-o-histórico-de-desvios) | **Em aberto** |
+| 10 | [O Detector grava o histórico de desvios](#adr-10-o-detector-grava-o-histórico-de-desvios) | Aceita (era a Q1) |
+| 11 | [Diagramas C2/C3 estáticos, banco por serviço e Notificação à parte](#adr-11-diagramas-c2c3-estáticos-banco-por-serviço-e-notificação-à-parte) | Aceita |
 | Q2 | [Como evitar uma enxurrada de e-mails?](#q2-como-evitar-uma-enxurrada-de-e-mails) | **Em aberto** |
 
 ---
@@ -49,7 +50,7 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 **Consequências.**
 
 - (+) Fila persistente: o evento só sai da fila quando o consumidor responde 2xx. É a técnica de "filas persistentes" contra perda de dados vista em aula.
-- (-) **Canal ponto a ponto:** o produtor conhece o endereço do consumidor (`URL_DATA_DRIFT`, `URL_NOTIFICADOR`). Por isso a topologia é uma **cadeia de processadores ligados por filas**, e não um *broker* de publicação e assinatura. Para um segundo consumidor do mesmo evento, o produtor precisaria criar uma segunda tarefa. Com Pub/Sub, bastaria uma nova assinatura (ver Q1).
+- (-) **Canal ponto a ponto:** o produtor conhece o endereço do consumidor (`URL_DATA_DRIFT`, `URL_NOTIFICADOR`). Por isso a topologia é uma **cadeia de processadores ligados por filas**, e não um *broker* de publicação e assinatura. Para um segundo consumidor do mesmo evento, o produtor precisaria criar uma segunda tarefa. Com Pub/Sub, bastaria uma nova assinatura (ver ADR 10).
 - (-) Não há *dead-letter queue*. Depois de 20 tentativas (cerca de 1h15), a tarefa é descartada e só sobra o registro no log.
 
 ## ADR 3: Entrega "ao menos uma vez" e idempotência
@@ -130,17 +131,39 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 ---
 
-## Q1: Quem grava o histórico de desvios?
+## ADR 10: O Detector grava o histórico de desvios
 
-**Situação atual.** A Function `consulta` e a aba *Desvios* do painel leem a coleção `desvios`, mas **nenhuma parte do fluxo grava nela**. Os únicos dados são de exemplo (`scripts/14_desvios_exemplo.py`). Na demonstração, um desvio novo chega por e-mail mas não aparece na aba.
+**Contexto.** A Function `consulta` e a aba *Desvios* do painel liam a coleção `desvios`, mas nenhuma parte do fluxo gravava nela: só havia dados de exemplo (`scripts/14_desvios_exemplo.py`). Na demonstração, um desvio chegava por e-mail mas não aparecia na aba. As opções eram: (A) o detector grava; (B) uma nova Function `historico` atrás de uma terceira fila; (C) trocar a `fila-alertas` por um tópico Pub/Sub com duas assinaturas.
 
-**Opções.**
+**Decisão.** Opção A. Ao achar uma medida fora da faixa, `data_drift` grava `desvios/{id_alerta}` (função `registrar_desvio()`) e **depois** enfileira o alerta.
 
-- **A. O detector grava.** Antes de enfileirar o alerta, `data_drift` cria `desvios/{id_alerta}` com o mesmo nome da tarefa, sem duplicar. São poucas linhas, e a conta `sa-funcoes` já tem permissão.
-- **B. Nova Function `historico` atrás de uma terceira fila.** O detector passa a criar duas tarefas. Mostra mais um consumidor, mas o produtor continua precisando conhecê-lo (ADR 2).
-- **C. Trocar a `fila-alertas` por um tópico Pub/Sub** com duas assinaturas: notificador e `historico`. É o *broadcast* da topologia broker: um consumidor novo entra sem mudar o detector. É a opção mais trabalhosa: muda filas, permissões e a deduplicação.
+- O ID do documento é o mesmo nome da tarefa do alerta (`id_tarefa("alerta", sensor, tipo, timestamp)`).
+- A gravação usa `create()`: se o documento já existe (entrega repetida), segue sem sobrescrever o `detectado_em` original.
+- O documento tem os campos do alerta mais `situacao` (`acima` ou `abaixo`), o formato que a `consulta` e o script 14 já usavam.
+- A conta `sa-funcoes` já tinha `roles/datastore.user`, e os índices do `scripts/13_firestore_indices.sh` já cobrem as consultas. Não foi preciso mudar infraestrutura.
 
-**Recomendação.** A, para fechar a conformidade código × diagramas antes de 01/12. C, se o grupo quiser demonstrar a topologia broker na apresentação. Ao decidir, transformar esta seção em ADR 10.
+**Consequências.**
+
+- (+) O C2 fica coerente: o Banco de Desvios tem um dono (o Detector), e a Consulta só lê.
+- (+) Gravar antes de enfileirar: se a fila falhar, a nova tentativa acha o desvio gravado e só enfileira o alerta. Nada se perde, nada duplica.
+- (-) O detector passa a ter duas responsabilidades de saída (histórico e alerta). Para um terceiro consumidor do desvio, a opção C (Pub/Sub) volta a ser a melhor.
+- (-) Se o alerta nunca for enfileirado (20 tentativas esgotadas), o desvio aparece na aba, mas o e-mail não sai. Aceitável: a aba passa a ser a fonte de verdade.
+
+## ADR 11: Diagramas C2/C3 estáticos, banco por serviço e Notificação à parte
+
+**Contexto.** Orientações do professor para os diagramas: (1) diagramas de container e de componentes devem ser **estáticos**; (2) o diagrama de containers deve mostrar o **banco de dados por serviço**; (3) o envio de e-mail deve aparecer como **serviço externo** ao sistema principal. O modelo tinha um único "Banco de Dados" compartilhado, rótulos de componentes com condições ("primeira vez no episódio...") e um diagrama dinâmico de componentes.
+
+**Decisão.**
+
+- **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers. A visão `Fluxo-Alerta-Componentes` foi removida.
+- **Banco por serviço (lógico):** o Firestore aparece como cinco bancos, cada um com um dono: Cadastro da Rede (`tipos_medida`, `sensores`; Painel), Pendências (`sensores_pendentes`; Detector), Acesso (`operadores`; Painel), Desvios (`desvios`; Detector) e Destinatários (`destinatarios`; Notificador). **Fisicamente, continuam no mesmo banco `(default)`**, como mostra a visão de Implantação.
+- **Notificação à parte:** a fila de alertas, o Notificador, o Banco de Destinatários e o Cofre formam o sistema **Serviço de Notificação por E-mail**. O Monitoramento só conhece a fila de entrada dele. O Gmail continua como sistema externo.
+
+**Consequências.**
+
+- (+) O C2 mostra quem é dono de cada dado, e o acoplamento pelo banco fica visível.
+- (-) Duas exceções ficam visíveis de propósito: o Painel grava no Banco de Destinatários (de outro sistema), e o Painel marca pendências como resolvidas no banco do Detector. Corrigir isso exigiria APIs entre os serviços.
+- (-) Bancos lógicos não isolam de verdade: qualquer conta com acesso ao Firestore lê todas as coleções. Separar em bancos nomeados do Firestore seria o próximo passo.
 
 ## Q2: Como evitar uma enxurrada de e-mails?
 

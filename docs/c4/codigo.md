@@ -102,14 +102,19 @@ classDiagram
         <<Firestore: desvios/id>>
         +str sensor
         +str tipo
+        +str nome_tipo
         +float medida
+        +str unidade
         +float min
         +float max
+        +str local
         +str situacao  acima ou abaixo
+        +str timestamp
         +str detectado_em
     }
 
     Alerta ..> Leitura : copia os campos
+    Desvio ..> Alerta : mesmo ID e mesmos campos
     AvisoCadastro ..> Leitura : copia os campos
     Sensor --> TipoMedida : tipo
     Leitura ..> Sensor : sensor
@@ -119,7 +124,7 @@ classDiagram
 
 Os campos de auditoria (`atualizado_por`, `atualizado_em`, `cadastrado_por`...) que o painel grava foram omitidos.
 
-> A coleção `desvios` é lida pela Function `consulta`, mas hoje **nenhuma parte do fluxo grava nela**. Os únicos documentos vêm do script `scripts/14_desvios_exemplo.py`. Ver a questão em aberto Q1 em [`../decisoes-arquiteturais.md`](../decisoes-arquiteturais.md).
+> A coleção `desvios` é gravada pelo Detector (`registrar_desvio()`) e lida pela Function `consulta`. O ID do documento é o mesmo nome da tarefa do alerta, então uma leitura repetida não gera dois registros. Ver o ADR 10 em [`../decisoes-arquiteturais.md`](../decisoes-arquiteturais.md).
 
 ## 2. Simulador (`functions/simulador/main.py`)
 
@@ -158,6 +163,7 @@ classDiagram
         -descartar(motivo, campos) str, int
         -registrar_sensor_pendente(leitura) None
         -_atualizar_pendente(transacao, ref, leitura, agora) dict
+        -registrar_desvio(id_alerta, alerta) bool
         -enfileirar_alerta(alerta, id_alerta) bool
         -id_tarefa(prefixo, partes) str
         -log(severidade, mensagem, campos) None
@@ -171,7 +177,7 @@ classDiagram
         +collection(nome)
         +transaction()
     }
-    data_drift ..> FirestoreClient : lê sensores e tipos_medida, grava sensores_pendentes
+    data_drift ..> FirestoreClient : lê sensores e tipos_medida, grava sensores_pendentes e desvios
     data_drift ..> CloudTasksClient : cria tarefa nomeada em fila-alertas
 ```
 
@@ -181,7 +187,7 @@ Decisões dentro de `detectar()`, na ordem:
 2. Sensor não existe → `registrar_sensor_pendente()` e `descartar()` (200).
 3. Sensor inativo, tipo diferente do cadastrado ou tipo sem faixa → `descartar()` (200).
 4. `min <= medida <= max` → só log (200).
-5. Fora da faixa → `enfileirar_alerta()` com `id_tarefa("alerta", sensor, tipo, timestamp)` (200).
+5. Fora da faixa → calcula `id_alerta = id_tarefa("alerta", sensor, tipo, timestamp)`, chama `registrar_desvio()` (grava `desvios/{id_alerta}` com `create()`; se já existe, segue) e depois `enfileirar_alerta()` (200). Gravar antes de enfileirar garante que, se a fila falhar, a nova tentativa só enfileira o alerta, sem duplicar o desvio.
 
 Qualquer exceção do Firestore ou do Cloud Tasks não é tratada de propósito: vira 500 e a fila tenta de novo.
 
@@ -320,6 +326,8 @@ sequenceDiagram
     alt dentro da faixa
         DD-->>FL: 200 ok
     else fora da faixa
+        DD->>FS: desvios/{id_alerta}.create(desvio)
+        Note over DD,FS: já existe (entrega repetida): segue sem sobrescrever
         DD->>FA: create_task(nome = hash(sensor, tipo, timestamp))
         Note over DD,FA: nome repetido gera AlreadyExists: o alerta não duplica
         DD-->>FL: 200 alerta enfileirado

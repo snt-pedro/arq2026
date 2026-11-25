@@ -7,8 +7,8 @@ A tabela abaixo mostra onde cada visão do **Modelo 4+1** (Kruchten) aparece.
 | Visão 4+1 | Pergunta | Onde está | Diagramas |
 |---|---|---|---|
 | **Cenários (+1)** | O que o sistema precisa fazer? | Este arquivo, seção [Casos de uso](#cenários-casos-de-uso) | Casos de uso; visões dinâmicas `Fluxo-*` |
-| **Lógica** | Quais são as partes e como se relacionam? | `workspace.dsl` | `C1-Contexto`, `C2-Containers`, `C2-Sensores`, `C3-*`; modelo de dados em [`c4/codigo.md`](c4/codigo.md#1-formato-dos-eventos-e-dos-dados) |
-| **Processo** | Como as partes conversam em tempo de execução? | `workspace.dsl` e [`c4/codigo.md`](c4/codigo.md#7-sequência-do-fluxo-principal-leitura-fora-da-faixa-até-o-e-mail) | `Fluxo-Alerta`, `Fluxo-Alerta-Componentes`, `Fluxo-Sensor-Nao-Cadastrado`, `Fluxo-Consulta-Desvios`; diagrama de sequência |
+| **Lógica** | Quais são as partes e como se relacionam? | `workspace.dsl` | `C1-Contexto`, `C2-Containers`, `C2-Notificacao`, `C2-Sensores`, `C3-*` (C2 e C3 são estáticos; um banco lógico por serviço); modelo de dados em [`c4/codigo.md`](c4/codigo.md#1-formato-dos-eventos-e-dos-dados) |
+| **Processo** | Como as partes conversam em tempo de execução? | `workspace.dsl` e [`c4/codigo.md`](c4/codigo.md#7-sequência-do-fluxo-principal-leitura-fora-da-faixa-até-o-e-mail) | `Fluxo-Alerta`, `Fluxo-Notificacao`, `Fluxo-Sensor-Nao-Cadastrado`, `Fluxo-Consulta-Desvios`; diagrama de sequência |
 | **Desenvolvimento** | Como o código está organizado? | [`c4/codigo.md`](c4/codigo.md) e a seção abaixo | Nível 4 (Código): um diagrama por módulo |
 | **Física** | Onde cada parte roda? | `workspace.dsl` | `Implantacao` |
 
@@ -44,11 +44,11 @@ flowchart LR
 
 | Caso de uso | Containers envolvidos | Visão dinâmica |
 |---|---|---|
-| UC1 Receber alerta de medida fora da faixa | simulador → fila-leituras → data-drift → fila-alertas → notificador → Gmail | `Fluxo-Alerta` |
-| UC2 Ser avisado de sensor sem cadastro (e cadastrá-lo) | data-drift → `sensores_pendentes`; notificador; painel | `Fluxo-Sensor-Nao-Cadastrado` |
-| UC3 Entrar no painel | painel → Login do Google; `operadores` | `C3-Painel` |
-| UC4 a UC7 Cadastros | painel → Firestore | `C3-Painel` |
-| UC8 Consultar desvios | painel → consulta → `desvios` | `Fluxo-Consulta-Desvios` |
+| UC1 Receber alerta de medida fora da faixa | simulador → fila-leituras → data-drift → fila-alertas → notificador → Gmail | `Fluxo-Alerta`, `Fluxo-Notificacao` |
+| UC2 Ser avisado de sensor sem cadastro (e cadastrá-lo) | data-drift → Banco de Pendências; Serviço de Notificação; painel | `Fluxo-Sensor-Nao-Cadastrado` |
+| UC3 Entrar no painel | painel → Login do Google; Banco de Acesso | `C3-Painel` |
+| UC4 a UC7 Cadastros | painel → Banco do Cadastro, Banco de Pendências, Banco de Acesso e Banco de Destinatários | `C3-Painel` |
+| UC8 Consultar desvios | painel → consulta → Banco de Desvios | `Fluxo-Consulta-Desvios` |
 | UC9 Simular leituras | agendador → simulador → fila-leituras | `C2-Sensores`, `C3-Simulador` |
 
 ### Cenário crítico: medida fora da faixa (UC1)
@@ -56,7 +56,7 @@ flowchart LR
 1. O Cloud Scheduler aciona o simulador, que enfileira uma leitura por sensor ativo.
 2. A fila entrega cada leitura ao detector, que lê o sensor e a faixa do tipo no Firestore.
 3. A medida está fora da faixa: o detector enfileira um alerta com nome derivado da leitura.
-4. A fila entrega o alerta ao notificador, que escolhe os destinatários e envia o e-mail pela Gmail API.
+4. A fila de alertas (entrada do Serviço de Notificação) entrega o alerta ao notificador, que escolhe os destinatários e envia o e-mail pela Gmail API.
 5. Se qualquer passo falhar por erro temporário, a fila tenta de novo (até 20 vezes).
 
 ## Desenvolvimento: organização do repositório
