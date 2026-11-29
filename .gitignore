@@ -11,3 +11,7 @@ venv/
 .env
 .pytest_cache/
 .ruff_cache/
+
+# Instruções locais do assistente (não versionar)
+CLAUDE.md
+.claude/

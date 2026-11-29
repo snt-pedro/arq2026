@@ -49,6 +49,39 @@ def test_leitura_fora_da_faixa_gera_um_alerta_mesmo_se_reprocessada(data_drift, 
     assert alerta["evento"] == "desvio" and alerta["max"] == 9.5
 
 
+def test_desvio_vai_para_o_historico_uma_vez_com_o_id_do_alerta(data_drift, banco, tarefas, requisicao):
+    leitura = {**LEITURA, "medida": 10.2}
+    data_drift.detectar(requisicao(leitura))
+    primeiro = dict(banco.dados["desvios"])
+    data_drift.detectar(requisicao(leitura))  # entrega repetida não sobrescreve nem duplica
+
+    assert banco.dados["desvios"] == primeiro
+    (id_desvio, desvio), = primeiro.items()
+    assert tarefas.criadas[0].name.endswith(id_desvio)
+    assert desvio["situacao"] == "acima" and desvio["min"] == 6.0 and desvio["max"] == 9.5
+    assert set(desvio) == {*data_drift.CAMPOS_DESVIO, "situacao"}
+
+
+def test_desvio_abaixo_da_faixa_e_leitura_normal(data_drift, banco, requisicao):
+    data_drift.detectar(requisicao(LEITURA))
+    assert not banco.dados.get("desvios")
+
+    data_drift.detectar(requisicao({**LEITURA, "medida": 5.4}))
+    (desvio,) = banco.dados["desvios"].values()
+    assert desvio["situacao"] == "abaixo"
+
+
+def test_desvio_gravado_e_alerta_enfileirado_mesmo_se_a_fila_falhar(data_drift, banco, tarefas, requisicao):
+    leitura = {**LEITURA, "medida": 10.2}
+    tarefas.falhar_proxima = True
+    with pytest.raises(RuntimeError):
+        data_drift.detectar(requisicao(leitura))  # vira 500: a fila tenta de novo
+    assert len(banco.dados["desvios"]) == 1
+
+    assert data_drift.detectar(requisicao(leitura)) == ("alerta enfileirado", 200)
+    assert len(banco.dados["desvios"]) == 1 and len(tarefas.criadas) == 1
+
+
 @pytest.mark.parametrize("leitura", [None, {"sensor": "x"}, {**LEITURA, "medida": "abc"}])
 def test_leitura_invalida_e_descartada_sem_nova_tentativa(data_drift, requisicao, leitura):
     _, status = data_drift.detectar(requisicao(leitura))
