@@ -1,16 +1,16 @@
 # Visões da arquitetura (C4 e Modelo 4+1)
 
-O sistema está documentado com o **modelo C4** no Structurizr (`docs/c4/workspace.dsl`). Para ver os diagramas, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/) e escolha a visão no menu.
+O sistema está documentado com o **modelo C4** no Structurizr (`docs/c4/workspace.dsl`). Todas as visões estão exportadas como imagem em [`c4/diagramas.md`](c4/diagramas.md).
 
 A tabela abaixo mostra onde cada visão do **Modelo 4+1** (Kruchten) aparece.
 
 | Visão 4+1 | Pergunta | Onde está | Diagramas |
 |---|---|---|---|
 | **Cenários (+1)** | O que o sistema precisa fazer? | Este arquivo, seção [Casos de uso](#cenários-casos-de-uso) | Casos de uso; visões dinâmicas `Fluxo-*` |
-| **Lógica** | Quais são as partes e como se relacionam? | `workspace.dsl` | `C1-Contexto`, `C2-Containers`, `C2-Notificacao`, `C2-Sensores`, `C3-*` (C2 e C3 são estáticos; um banco lógico por serviço); modelo de dados em [`c4/codigo.md`](c4/codigo.md#1-formato-dos-eventos-e-dos-dados) |
-| **Processo** | Como as partes conversam em tempo de execução? | `workspace.dsl` e [`c4/codigo.md`](c4/codigo.md#7-sequência-do-fluxo-principal-leitura-fora-da-faixa-até-o-e-mail) | `Fluxo-Alerta`, `Fluxo-Notificacao`, `Fluxo-Sensor-Nao-Cadastrado`, `Fluxo-Consulta-Desvios`; diagrama de sequência |
+| **Lógica** | Quais são as partes e como se relacionam? | [`c4/diagramas.md`](c4/diagramas.md) | `C1-Contexto`, `C2-Containers`, `C2-Notificacao`, `C2-Sensores`, `C3-*` (C2 e C3 são estáticos; um banco lógico por serviço); modelo de dados em [`c4/codigo.md`](c4/codigo.md#1-formato-dos-eventos-e-dos-dados) |
+| **Processo** | Como as partes conversam em tempo de execução? | [`c4/diagramas.md`](c4/diagramas.md#visões-dinâmicas) e [`c4/codigo.md`](c4/codigo.md#7-sequência-do-fluxo-principal-leitura-fora-da-faixa-até-o-e-mail) | `Fluxo-Alerta`, `Fluxo-Notificacao`, `Fluxo-Sensor-Nao-Cadastrado`, `Fluxo-Consulta-Desvios`; diagrama de sequência |
 | **Desenvolvimento** | Como o código está organizado? | [`c4/codigo.md`](c4/codigo.md) e a seção abaixo | Nível 4 (Código): um diagrama por módulo |
-| **Física** | Onde cada parte roda? | `workspace.dsl` | `Implantacao` |
+| **Física** | Onde cada parte roda? | [`c4/diagramas.md`](c4/diagramas.md#implantação) | `Implantacao` |
 
 ## Cenários (casos de uso)
 

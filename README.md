@@ -13,10 +13,11 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 
 | Documento | Conteúdo |
 |---|---|
-| [`docs/c4/workspace.dsl`](docs/c4/workspace.dsl) | Modelo C4 no Structurizr: Contexto, Containers, Componentes, Implantação e fluxos dinâmicos. Para ver, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/). |
+| [`docs/c4/diagramas.md`](docs/c4/diagramas.md) | **Todos os diagramas C4 como imagem**: Panorama, Contexto, Containers, Componentes, Implantação e fluxos dinâmicos. |
+| [`docs/c4/workspace.dsl`](docs/c4/workspace.dsl) | Fonte do modelo C4 no Structurizr. Para editar de forma interativa, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/). Depois de mudar, rode `bash scripts/gerar_diagramas.sh` para regerar as imagens. |
 | [`docs/c4/codigo.md`](docs/c4/codigo.md) | Nível 4 (Código): formato dos eventos, modelo de dados, um diagrama por módulo e a sequência do fluxo principal. |
 | [`docs/visoes-4+1.md`](docs/visoes-4+1.md) | Onde está cada visão do Modelo 4+1 e os casos de uso. |
-| [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs) e questões em aberto. |
+| [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs 1 a 12), com contexto, decisão e consequências. |
 | [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Quem fez o quê. |
 
 ## Estrutura
@@ -24,7 +25,7 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 | Pasta | Conteúdo |
 |---|---|
 | `functions/simulador` | Gera uma leitura para cada sensor ativo e enfileira. |
-| `functions/data_drift` | Confere o sensor e a faixa do tipo; se estiver fora, enfileira um alerta. |
+| `functions/data_drift` | Confere o sensor e a faixa do tipo; se estiver fora, grava o desvio no histórico e enfileira um alerta por episódio. |
 | `functions/notificador` | Envia o e-mail de alerta pela Gmail API. |
 | `functions/consulta` | `GET /desvios`: lista os desvios, somente leitura e privada. |
 | `painel/` | Painel do Operador (Flask no Cloud Run): faixas, sensores, pendências, destinatários, operadores e aba Desvios. |
