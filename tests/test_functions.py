@@ -82,6 +82,51 @@ def test_desvio_gravado_e_alerta_enfileirado_mesmo_se_a_fila_falhar(data_drift, 
     assert len(banco.dados["desvios"]) == 1 and len(tarefas.criadas) == 1
 
 
+def em(minuto):
+    """Leitura do ph-eta-01 no minuto indicado (texto ISO em UTC, como o simulador gera)."""
+    return f"2026-11-22T21:{minuto:02d}:00+00:00"
+
+
+def test_sensor_que_fica_fora_da_faixa_gera_um_email_por_episodio(data_drift, banco, tarefas, requisicao):
+    for minuto in (0, 5, 10):
+        data_drift.detectar(requisicao({**LEITURA, "medida": 10.2, "timestamp": em(minuto)}))
+
+    assert len(tarefas.criadas) == 1  # um e-mail só
+    assert len(banco.dados["desvios"]) == 3  # mas o histórico tem as três leituras
+    estado = banco.dados["estado_sensores"]["ph-eta-01"]
+    assert estado["fora_da_faixa"] and estado["operador_avisado"] and estado["inicio_episodio"] == em(0)
+
+
+def test_sensor_que_volta_ao_normal_e_sai_de_novo_gera_novo_email(data_drift, banco, tarefas, requisicao):
+    for minuto, medida in ((0, 10.2), (5, 7.0), (10, 5.4)):
+        data_drift.detectar(requisicao({**LEITURA, "medida": medida, "timestamp": em(minuto)}))
+
+    assert [corpo(t)["medida"] for t in tarefas.criadas] == [10.2, 5.4]
+    assert banco.dados["estado_sensores"]["ph-eta-01"]["episodios"] == 2
+
+
+def test_leitura_antiga_fora_de_ordem_nao_abre_episodio(data_drift, banco, tarefas, requisicao):
+    data_drift.detectar(requisicao({**LEITURA, "medida": 10.2, "timestamp": em(5)}))
+    data_drift.detectar(requisicao({**LEITURA, "medida": 7.0, "timestamp": em(10)}))
+    data_drift.detectar(requisicao({**LEITURA, "medida": 10.2, "timestamp": em(0)}))  # chegou atrasada
+
+    assert len(tarefas.criadas) == 1
+    assert not banco.dados["estado_sensores"]["ph-eta-01"]["fora_da_faixa"]
+
+
+def test_email_do_episodio_sai_mesmo_se_a_fila_falhar_no_primeiro_desvio(data_drift, banco, tarefas, requisicao):
+    tarefas.falhar_proxima = True
+    with pytest.raises(RuntimeError):
+        data_drift.detectar(requisicao({**LEITURA, "medida": 10.2, "timestamp": em(0)}))
+    assert not banco.dados["estado_sensores"]["ph-eta-01"]["operador_avisado"]
+
+    # Antes da nova tentativa, chega a leitura seguinte, ainda fora da faixa.
+    data_drift.detectar(requisicao({**LEITURA, "medida": 10.4, "timestamp": em(5)}))
+    data_drift.detectar(requisicao({**LEITURA, "medida": 10.2, "timestamp": em(0)}))  # a nova tentativa
+
+    assert len(tarefas.criadas) == 1
+
+
 @pytest.mark.parametrize("leitura", [None, {"sensor": "x"}, {**LEITURA, "medida": "abc"}])
 def test_leitura_invalida_e_descartada_sem_nova_tentativa(data_drift, requisicao, leitura):
     _, status = data_drift.detectar(requisicao(leitura))

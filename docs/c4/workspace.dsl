@@ -26,9 +26,10 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
 
             monitoramento = softwareSystem "Sistema de Monitoramento da Rede" "Recebe as leituras, detecta desvios e mantém o cadastro da rede. Os avisos por e-mail são delegados ao Serviço de Notificação." {
                 filaLeituras = container "Fila de Leituras" "Guarda as leituras e as entrega, uma a uma, para análise. Faz novas tentativas em caso de falha." "Cloud Tasks" "Fila"
-                dataDrift = container "Detector de Desvios (Data Drift)" "Confere o sensor e a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5). Fora da faixa, grava o desvio no histórico e publica um alerta; sensor sem cadastro vira pendência." "Cloud Run functions / Python" "Function" {
+                dataDrift = container "Detector de Desvios (Data Drift)" "Confere o sensor e a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5). Fora da faixa, grava o desvio no histórico e publica um alerta por episódio; sensor sem cadastro vira pendência." "Cloud Run functions / Python" "Function" {
                     detector = component "Detector" "Valida o formato e a medida, confere se o sensor está cadastrado, ativo e com o tipo certo e compara a medida com a faixa do tipo. Erro permanente responde 200; erro temporário, 500." "Python: detectar(), descartar()"
                     pendencias = component "Registro de Pendências" "Cria, atualiza ou reabre o sensor em sensores_pendentes numa transação e decide se o operador ainda precisa ser avisado no episódio." "Python: registrar_sensor_pendente(), _atualizar_pendente()"
+                    episodios = component "Controle de Episódios" "Guarda se cada sensor está dentro ou fora da faixa. Abre um episódio quando o sensor sai da faixa e o fecha quando ele volta; ignora leituras mais antigas que a última vista. Garante um e-mail por episódio." "Python: atualizar_estado(), _atualizar_estado(), marcar_avisado()"
                     historico = component "Registro de Desvios" "Grava o desvio em desvios/{id do alerta} com create(): uma entrega repetida não duplica nem sobrescreve o registro. Calcula a situação (acima ou abaixo da faixa)." "Python: registrar_desvio()"
                     publicador = component "Publicador de Alertas" "Cria a tarefa na fila de alertas com um nome derivado da leitura (hash). O Cloud Tasks recusa nome repetido, então o alerta não duplica." "Python: enfileirar_alerta(), id_tarefa()"
                 }
@@ -37,9 +38,10 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                     montador = component "Montador da Consulta" "Valida os parâmetros (sensor, tipo, situacao, desde, limite) e monta a query: filtros, ordem por detectado_em decrescente e limite." "Python: montar_consulta(), ler_limite(), ler_desde()"
                 }
                 painel = container "Painel do Operador" "Tela web para ajustar as faixas, cadastrar sensores, resolver pendências, gerenciar destinatários e operadores e consultar os desvios. Só entram operadores autorizados." "Cloud Run / Python (Flask)" "Web" {
-                    seguranca = component "Segurança" "Login com Google (OIDC); confere a cada requisição se o e-mail está ativo em operadores; exige token CSRF em todo POST." "Flask + Authlib: login(), callback(), sessao_valida(), login_obrigatorio(), verificar_csrf()"
-                    gestaoRede = component "Gestão de Faixas e Sensores" "Cria e edita tipos de medida e faixas; cadastra, edita e descadastra sensores; ao cadastrar um sensor pendente, marca a pendência como resolvida." "Flask: salvar_tipo(), excluir_tipo(), salvar_sensor(), resolver_pendente(), excluir_sensor()"
+                    seguranca = component "Segurança" "Login com Google (OIDC); confere a cada requisição se o e-mail está ativo em operadores; exige token CSRF em todo POST." "Flask + Authlib: login(), callback(), logout(), operador_ativo(), sessao_valida(), login_obrigatorio(), verificar_csrf()"
+                    gestaoRede = component "Gestão de Faixas e Sensores" "Cria e edita tipos de medida e faixas; cadastra, edita e descadastra sensores; ao cadastrar um sensor pendente, marca a pendência como resolvida." "Flask: painel(), salvar_tipo(), excluir_tipo(), salvar_sensor(), resolver_pendente(), excluir_sensor()"
                     gestaoPessoas = component "Gestão de Destinatários e Operadores" "Define quem recebe cada tipo de e-mail e quem pode entrar no painel. Registra quem alterou e quando." "Flask: salvar_destinatario(), excluir_destinatario(), adicionar_operador(), alternar_operador()"
+                    paginasPublicas = component "Páginas Públicas" "Página inicial, política de privacidade e termos de uso. Abertas sem login, como exige o Branding da tela de consentimento do OAuth." "Flask: inicio(), privacidade(), termos()"
                     abaDesvios = component "Aba Desvios" "Repassa só os filtros conhecidos à Function de consulta, com um token de identidade da conta sa-painel." "Flask: desvios(), buscar_desvios()"
                 }
 
@@ -47,6 +49,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 bancoCadastro = container "Banco do Cadastro da Rede" "Tipos de medida com suas faixas e sensores instalados. Dono: Painel do Operador. Lido pelo Detector e pelo Simulador." "Firestore: tipos_medida, sensores" "Banco"
                 bancoPendencias = container "Banco de Pendências" "Sensores que enviaram dados sem estar cadastrados. Dono: Detector de Desvios. O Painel marca a pendência como resolvida." "Firestore: sensores_pendentes" "Banco"
                 bancoAcesso = container "Banco de Acesso" "Operadores autorizados a entrar no painel. Dono: Painel do Operador." "Firestore: operadores" "Banco"
+                bancoEstado = container "Banco de Estado dos Sensores" "Situação atual de cada sensor (dentro ou fora da faixa) e se o episódio aberto já foi avisado. Dono: Detector de Desvios." "Firestore: estado_sensores" "Banco"
                 bancoDesvios = container "Banco de Desvios" "Histórico dos desvios detectados, um documento por alerta (mesmo ID da tarefa). Dono: Detector de Desvios, que grava. A Consulta de Desvios só lê." "Firestore: desvios" "Banco"
             }
 
@@ -77,6 +80,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.dataDrift -> monitoramento.bancoCadastro "Lê sensores e faixas" "Firestore API"
         monitoramento.dataDrift -> monitoramento.bancoPendencias "Lê e grava sensores pendentes" "Firestore API"
         monitoramento.dataDrift -> monitoramento.bancoDesvios "Grava desvios" "Firestore API"
+        monitoramento.dataDrift -> monitoramento.bancoEstado "Lê e grava o estado de cada sensor" "Firestore API"
         monitoramento.dataDrift -> notificacao.filaAlertas "Publica alertas de desvio e avisos de sensor não cadastrado em" "Cloud Tasks API"
         monitoramento.consulta -> monitoramento.bancoDesvios "Lê desvios" "Firestore API"
         operador -> monitoramento.painel "Cadastra sensores, ajusta faixas e consulta desvios" "HTTPS"
@@ -105,8 +109,10 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.filaLeituras -> monitoramento.dataDrift.detector "Entrega leituras para" "HTTPS (push, OIDC)"
         monitoramento.dataDrift.detector -> monitoramento.bancoCadastro "Lê sensores e faixas" "Firestore API"
         monitoramento.dataDrift.detector -> monitoramento.dataDrift.pendencias "Usa para registrar sensores sem cadastro"
+        monitoramento.dataDrift.detector -> monitoramento.dataDrift.episodios "Usa para saber se o episódio já foi avisado"
+        monitoramento.dataDrift.episodios -> monitoramento.bancoEstado "Lê e grava (transação)" "Firestore API"
         monitoramento.dataDrift.detector -> monitoramento.dataDrift.historico "Usa para registrar desvios no histórico"
-        monitoramento.dataDrift.detector -> monitoramento.dataDrift.publicador "Usa para publicar alertas de desvio"
+        monitoramento.dataDrift.detector -> monitoramento.dataDrift.publicador "Usa para publicar um alerta por episódio"
         monitoramento.dataDrift.historico -> monitoramento.bancoDesvios "Grava desvios (create, sem sobrescrever)" "Firestore API"
         monitoramento.dataDrift.pendencias -> monitoramento.bancoPendencias "Lê e grava (transação)" "Firestore API"
         monitoramento.dataDrift.pendencias -> monitoramento.dataDrift.publicador "Usa para publicar avisos de cadastro"
@@ -121,6 +127,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         operador -> monitoramento.painel.gestaoRede "Ajusta faixas, cadastra sensores e resolve pendências" "HTTPS"
         operador -> monitoramento.painel.gestaoPessoas "Gerencia destinatários e operadores" "HTTPS"
         operador -> monitoramento.painel.abaDesvios "Consulta os desvios" "HTTPS"
+        operador -> monitoramento.painel.paginasPublicas "Lê a página inicial, a privacidade e os termos" "HTTPS"
         monitoramento.painel.seguranca -> loginGoogle "Autentica operadores com" "OpenID Connect"
         monitoramento.painel.seguranca -> monitoramento.bancoAcesso "Lê operadores ativos" "Firestore API"
         monitoramento.painel.gestaoRede -> monitoramento.painel.seguranca "Protegida por"
@@ -164,6 +171,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                         containerInstance monitoramento.bancoPendencias
                         containerInstance monitoramento.bancoAcesso
                         containerInstance monitoramento.bancoDesvios
+                        containerInstance monitoramento.bancoEstado
                         containerInstance notificacao.bancoDestinatarios
                     }
                     deploymentNode "Secret Manager" "Segredo gmail-oauth." "Serviço gerenciado" {
@@ -239,12 +247,13 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             autoLayout lr
         }
 
-        dynamic monitoramento "Fluxo-Alerta" "Caminho de uma leitura fora da faixa até o e-mail." {
+        dynamic monitoramento "Fluxo-Alerta" "Caminho de uma leitura fora da faixa até o e-mail. Leituras seguintes do mesmo episódio só vão para o histórico." {
             sensores -> monitoramento.filaLeituras "Enfileira {sensor, tipo, medida, unidade, timestamp}"
             monitoramento.filaLeituras -> monitoramento.dataDrift "Entrega a leitura"
             monitoramento.dataDrift -> monitoramento.bancoCadastro "Lê o sensor e a faixa do tipo"
-            monitoramento.dataDrift -> monitoramento.bancoDesvios "Medida fora da faixa: grava o desvio no histórico"
-            monitoramento.dataDrift -> notificacao "Enfileira o alerta (mesmo ID do desvio)"
+            monitoramento.dataDrift -> monitoramento.bancoEstado "Medida fora da faixa e sensor estava normal: abre um episódio"
+            monitoramento.dataDrift -> monitoramento.bancoDesvios "Grava o desvio no histórico"
+            monitoramento.dataDrift -> notificacao "Episódio ainda não avisado: enfileira o alerta"
             notificacao -> gmail "Envia o e-mail de alerta"
             autoLayout lr
         }

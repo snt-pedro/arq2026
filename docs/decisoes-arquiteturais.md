@@ -15,7 +15,7 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 | 9 | [CI/CD sem chave JSON](#adr-9-cicd-sem-chave-json) | Aceita |
 | 10 | [O Detector grava o histórico de desvios](#adr-10-o-detector-grava-o-histórico-de-desvios) | Aceita (era a Q1) |
 | 11 | [Diagramas C2/C3 estáticos, banco por serviço e Notificação à parte](#adr-11-diagramas-c2c3-estáticos-banco-por-serviço-e-notificação-à-parte) | Aceita |
-| Q2 | [Como evitar uma enxurrada de e-mails?](#q2-como-evitar-uma-enxurrada-de-e-mails) | **Em aberto** |
+| 12 | [Um e-mail por episódio de desvio](#adr-12-um-e-mail-por-episódio-de-desvio) | Aceita (era a Q2) |
 
 ---
 
@@ -156,7 +156,7 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 **Decisão.**
 
 - **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers. A visão `Fluxo-Alerta-Componentes` foi removida.
-- **Banco por serviço (lógico):** o Firestore aparece como cinco bancos, cada um com um dono: Cadastro da Rede (`tipos_medida`, `sensores`; Painel), Pendências (`sensores_pendentes`; Detector), Acesso (`operadores`; Painel), Desvios (`desvios`; Detector) e Destinatários (`destinatarios`; Notificador). **Fisicamente, continuam no mesmo banco `(default)`**, como mostra a visão de Implantação.
+- **Banco por serviço (lógico):** o Firestore aparece como seis bancos, cada um com um dono: Cadastro da Rede (`tipos_medida`, `sensores`; Painel), Pendências (`sensores_pendentes`; Detector), Acesso (`operadores`; Painel), Desvios (`desvios`; Detector), Estado dos Sensores (`estado_sensores`; Detector, ver ADR 12) e Destinatários (`destinatarios`; Notificador). **Fisicamente, continuam no mesmo banco `(default)`**, como mostra a visão de Implantação.
 - **Notificação à parte:** a fila de alertas, o Notificador, o Banco de Destinatários e o Cofre formam o sistema **Serviço de Notificação por E-mail**. O Monitoramento só conhece a fila de entrada dele. O Gmail continua como sistema externo.
 
 **Consequências.**
@@ -165,10 +165,20 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 - (-) Duas exceções ficam visíveis de propósito: o Painel grava no Banco de Destinatários (de outro sistema), e o Painel marca pendências como resolvidas no banco do Detector. Corrigir isso exigiria APIs entre os serviços.
 - (-) Bancos lógicos não isolam de verdade: qualquer conta com acesso ao Firestore lê todas as coleções. Separar em bancos nomeados do Firestore seria o próximo passo.
 
-## Q2: Como evitar uma enxurrada de e-mails?
+## ADR 12: Um e-mail por episódio de desvio
 
-**Situação atual.** Cada leitura fora da faixa gera um e-mail. Um sensor que fique fora da faixa gera um e-mail a cada 5 minutos, até voltar ao normal.
+**Contexto.** Cada leitura fora da faixa gerava um e-mail. Um sensor que ficasse fora da faixa gerava um e-mail a cada 5 minutos, até voltar ao normal. As opções eram: (a) o detector só alerta na **mudança** de normal para fora da faixa, guardando o último estado do sensor; (b) o notificador manda no máximo um e-mail por sensor a cada X minutos.
 
-**Opções.** (a) O detector só alerta na **mudança** de normal para fora da faixa, guardando o último estado do sensor. (b) O notificador manda no máximo um e-mail por sensor a cada X minutos.
+**Decisão.** Opção (a). O Detector guarda o estado de cada sensor em `estado_sensores/{sensor}` (Banco de Estado dos Sensores, dono: Detector), numa transação:
 
-**Recomendação.** (a): a regra fica no domínio e reaproveita o padrão já usado em `sensores_pendentes`.
+- **Episódio:** começa quando o sensor sai da faixa e termina quando uma leitura volta para dentro dela. Cada episódio gera **um** e-mail.
+- Toda leitura fora da faixa continua indo para o histórico (`desvios`). Só o e-mail deixa de se repetir.
+- A tarefa do alerta tem o nome da **primeira** leitura do episódio (`id_alerta` guardado no estado). O episódio só é marcado como avisado (`operador_avisado`) **depois** de enfileirado, como em `sensores_pendentes` (ADR 5). Se a fila falhar, a próxima leitura ou a nova tentativa enfileira de novo, e o nome fixo evita o e-mail duplicado.
+- A fila não garante ordem: uma leitura mais antiga que a última vista (`ultimo_timestamp`) não muda o estado.
+
+**Consequências.**
+
+- (+) Fim da enxurrada: um sensor fora da faixa por horas gera um e-mail, não dezenas.
+- (+) A regra fica no domínio (Detector), e o Notificador continua simples.
+- (-) Uma gravação a mais no Firestore por leitura válida. Na escala do projeto (poucos sensores a cada 5 min), o custo é desprezível.
+- (-) Se o sensor oscilar em torno do limite (fora, dentro, fora...), cada saída é um novo episódio. Uma margem de tolerância (histerese) resolveria, se for preciso.

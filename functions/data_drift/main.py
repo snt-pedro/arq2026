@@ -17,6 +17,12 @@ Histórico: cada desvio também é gravado em `desvios/{id do alerta}`, a coleç
 que a Function `consulta` e a aba Desvios do painel leem (ADR 10). O ID é o
 mesmo nome da tarefa do alerta, então reprocessar a leitura não duplica nada.
 
+Episódios (ADR 12): um sensor que fica fora da faixa gera UM e-mail, não um a
+cada leitura. O estado de cada sensor fica em `estado_sensores/{sensor}`. O
+e-mail sai quando o sensor passa de normal para fora da faixa; as leituras
+seguintes ainda fora vão só para o histórico. Ao voltar para a faixa, o
+episódio termina, e a próxima saída gera um novo e-mail.
+
 Sensor não cadastrado: a leitura é descartada, mas o sensor é registrado em
 `sensores_pendentes` e o operador recebe UM aviso por sensor (não um por
 leitura). Se o sensor for cadastrado e depois descadastrado, avisa de novo.
@@ -96,6 +102,46 @@ def registrar_desvio(id_alerta: str, alerta: dict) -> bool:
         return True
     except AlreadyExists:
         return False
+
+
+@firestore.transactional
+def _atualizar_estado(transacao, ref, leitura: dict, fora: bool, id_alerta: str) -> dict:
+    """Atualiza o estado do sensor com a leitura, de forma atômica.
+
+    Leitura mais antiga que a última vista (a fila não garante ordem) não muda
+    nada. A mesma leitura reprocessada também não abre um novo episódio.
+    """
+    snap = ref.get(transaction=transacao)
+    atual = snap.to_dict() if snap.exists else {"fora_da_faixa": False}
+    momento = leitura["timestamp"]
+    ultimo = atual.get("ultimo_timestamp")
+    if ultimo is not None and momento <= ultimo:
+        return atual
+
+    if fora and not atual.get("fora_da_faixa"):
+        novo = {
+            "fora_da_faixa": True,
+            "inicio_episodio": momento,
+            "id_alerta": id_alerta,
+            "operador_avisado": False,
+            "episodios": atual.get("episodios", 0) + 1,
+        }
+    elif not fora and atual.get("fora_da_faixa"):
+        novo = {"fora_da_faixa": False, "fim_episodio": momento}
+    else:
+        novo = {}
+    estado = {**atual, **novo, "ultimo_timestamp": momento}
+    transacao.set(ref, estado)
+    return estado
+
+
+def atualizar_estado(leitura: dict, fora: bool, id_alerta: str) -> dict:
+    ref = db.collection("estado_sensores").document(str(leitura["sensor"]))
+    return _atualizar_estado(db.transaction(), ref, leitura, fora, id_alerta)
+
+
+def marcar_avisado(sensor: str) -> None:
+    db.collection("estado_sensores").document(sensor).update({"operador_avisado": True})
 
 
 @firestore.transactional
@@ -193,7 +239,11 @@ def detectar(request):
     faixa = tipo_doc.to_dict()
     minimo, maximo = float(faixa["min"]), float(faixa["max"])
 
-    if minimo <= medida <= maximo:
+    fora = not minimo <= medida <= maximo
+    id_alerta = id_tarefa("alerta", leitura["sensor"], leitura["tipo"], leitura["timestamp"])
+    estado = atualizar_estado(leitura, fora, id_alerta)
+
+    if not fora:
         log("INFO", "Leitura dentro da faixa", leitura=leitura, tentativa=tentativa)
         return "ok", 200
 
@@ -207,11 +257,21 @@ def detectar(request):
         "detectado_em": datetime.now(UTC).isoformat(),
         "evento": "desvio",
     }
-    id_alerta = id_tarefa("alerta", leitura["sensor"], leitura["tipo"], leitura["timestamp"])
     # Grava antes de enfileirar: se a fila falhar, a nova tentativa acha o
     # desvio já gravado (sem duplicar) e só enfileira o alerta.
     registrar_desvio(id_alerta, alerta)
+
+    # Um e-mail por episódio: só avisa se o episódio aberto ainda não foi avisado.
+    if not estado.get("fora_da_faixa") or estado.get("operador_avisado"):
+        log("INFO", "Desvio registrado sem novo e-mail (episódio já avisado ou leitura antiga)",
+            alerta=alerta, id_alerta=id_alerta, tentativa=tentativa)
+        return "desvio registrado", 200
+
+    # O nome da tarefa é o do episódio, não o desta leitura: se o aviso falhou
+    # e outra leitura chegar antes da nova tentativa, o e-mail ainda sai uma vez.
+    id_alerta = estado["id_alerta"]
     novo = enfileirar_alerta(alerta, id_alerta)
+    marcar_avisado(str(leitura["sensor"]))
     log(
         "WARNING",
         "Desvio detectado" if novo else "Desvio já tinha sido enfileirado (leitura repetida)",
