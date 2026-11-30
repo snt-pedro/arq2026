@@ -1,6 +1,6 @@
 # Arquitetura do monitoramento de saneamento
 
-Comece pelo contexto. O operador acompanha a rede no painel. A equipe mantém o simulador, o monitoramento e a notificação. O notificador roda no Cloud Run e chama a Gmail API para enviar o e-mail. O Login do Google autentica quem entra no painel.
+O operador acompanha a rede no painel. A equipe mantém o simulador, o monitoramento e a notificação. O notificador roda no Cloud Run e chama a Gmail API para enviar o e-mail. O Login do Google autentica quem entra no painel.
 
 ![C1 · Contexto do monitoramento da rede de saneamento](img/C1-Contexto-Monitoramento.png)
 
