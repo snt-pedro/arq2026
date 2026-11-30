@@ -29,7 +29,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 dataDrift = container "Detector de Desvios (Data Drift)" "Confere o sensor e a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5). Fora da faixa, grava o desvio no histórico e publica um alerta por episódio; sensor sem cadastro vira pendência." "Cloud Run functions / Python" "Function" {
                     detector = component "Detector" "Valida o formato e a medida, confere se o sensor está cadastrado, ativo e com o tipo certo e compara a medida com a faixa do tipo. Erro permanente responde 200; erro temporário, 500." "Python: detectar(), descartar()"
                     pendencias = component "Registro de Pendências" "Cria, atualiza ou reabre o sensor em sensores_pendentes numa transação e decide se o operador ainda precisa ser avisado no episódio." "Python: registrar_sensor_pendente(), _atualizar_pendente()"
-                    episodios = component "Controle de Episódios" "Guarda se cada sensor está dentro ou fora da faixa. Abre um episódio quando o sensor sai da faixa e o fecha quando ele volta; ignora leituras mais antigas que a última vista. Garante um e-mail por episódio." "Python: atualizar_estado(), _atualizar_estado(), marcar_avisado()"
+                    episodios = component "Controle de Episódios" "Guarda se cada sensor está dentro ou fora da faixa. Abre um episódio quando o sensor sai da faixa e o fecha quando ele volta; ignora leituras mais antigas que a última vista. Reduz alertas repetidos." "Python: atualizar_estado(), _atualizar_estado(), marcar_avisado()"
                     historico = component "Registro de Desvios" "Grava o desvio em desvios/{id do alerta} com create(): uma entrega repetida não duplica nem sobrescreve o registro. Calcula a situação (acima ou abaixo da faixa)." "Python: registrar_desvio()"
                     publicador = component "Publicador de Alertas" "Cria a tarefa na fila de alertas com um nome derivado da leitura (hash). O Cloud Tasks recusa nome repetido, então o alerta não duplica." "Python: enfileirar_alerta(), id_tarefa()"
                 }
@@ -53,13 +53,13 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 bancoDesvios = container "Banco de Desvios" "Histórico dos desvios detectados, um documento por alerta (mesmo ID da tarefa). Dono: Detector de Desvios, que grava. A Consulta de Desvios só lê." "Firestore: desvios" "Banco"
             }
 
-            notificacao = softwareSystem "Serviço de Notificação por E-mail" "Recebe eventos (desvio ou sensor não cadastrado) e avisa as pessoas certas por e-mail. É um sistema à parte: o Monitoramento só conhece a fila de entrada dele." {
-                filaAlertas = container "Fila de Alertas" "Porta de entrada do serviço. Guarda os alertas até que sejam notificados. Faz novas tentativas em caso de falha." "Cloud Tasks" "Fila"
+            notificacao = softwareSystem "Serviço de Notificação por E-mail" "Recebe eventos (desvio ou sensor não cadastrado) e avisa as pessoas certas por e-mail." {
+                filaAlertas = container "Fila de Alertas" "Recebe e entrega alertas ao Notificador. Em caso de falha, faz novas tentativas até o limite configurado." "Cloud Tasks" "Fila"
                 notificador = container "Notificador por E-mail" "Monta e envia o e-mail de alerta para os destinatários do evento." "Cloud Run functions / Python" "Function" {
                     receptor = component "Receptor de Eventos" "Confere o tipo do evento (desvio ou sensor_nao_cadastrado) e os campos obrigatórios. Sem destinatário, responde 503 e a fila tenta de novo." "Python: notificar()"
                     seletor = component "Seletor de Destinatários" "Escolhe os destinatários ativos que pediram aquele tipo de evento. Usa EMAIL_DESTINO como reserva." "Python: destinatarios()"
                     formatador = component "Formatador de E-mail" "Monta o assunto e o corpo de cada tipo de evento, com horário local (America/Fortaleza)." "Python: montar_email_desvio(), montar_email_cadastro(), novo_email(), hora_local()"
-                    clienteGmail = component "Cliente Gmail" "Lê as credenciais OAuth no cofre (uma vez por instância) e envia a mensagem." "Python: gmail()"
+                    clienteGmail = component "Cliente Gmail" "Lê as credenciais OAuth no cofre e prepara o acesso à Gmail API." "Python: gmail()"
                 }
                 bancoDestinatarios = container "Banco de Destinatários" "Quem recebe cada tipo de evento. Dono: Notificador. Editado pelo Painel do Operador." "Firestore: destinatarios" "Banco"
                 cofre = container "Cofre de Credenciais" "Guarda as credenciais OAuth usadas para enviar e-mails pela conta do Gmail." "Secret Manager" "Cofre"
