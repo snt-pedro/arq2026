@@ -10,7 +10,7 @@
 | **23 e 24/11** · componentes e código | [C3 estático dos quatro serviços Python e do painel](c4/diagramas.md#componentes-por-serviço-c3-e-código-c4) e [C4 com funções e testes](c4/codigo.md) | C1 a C3 estão no Structurizr. O nível de código está em Mermaid e pode ser aberto no GitHub. Se o professor exigir também esse nível dentro do Structurizr, confirmar o formato com ele. |
 | **01, 07 e 08/12** · implementação parcial, conformidade e apresentação | [Código das funções](../functions), [painel](../painel) e [fluxos em execução](c4/diagramas.md#fluxos-em-execução). Os 64 testes passaram localmente. | Publicar a revisão e abrir os diagramas pelo GitHub. Na demonstração, mostrar a mesma leitura no histórico e no e-mail recebido. |
 
-As justificativas das escolhas e o mapa das cinco visões da aula de 4+1 também estão documentados. [Decisões arquiteturais](decisoes-arquiteturais.md) · [Visões lógica, desenvolvimento, processo, física e cenários](visoes-4+1.md)
+As justificativas das escolhas estão nas [decisões arquiteturais](decisoes-arquiteturais.md).
 
 ## Ajustes e motivos
 

@@ -8,7 +8,7 @@ Equipe de 5 pessoas. Cada pessoa é responsável por uma parte do fluxo e pelos 
 | 2 | Luiz Eduardo Borges | `Eduardo-Lima-Dev` | Avaliador: regra de desvio (núcleo do domínio) | `functions/data_drift`, faixas por tipo em `tipos_medida`, componentes `C3-Componentes-Detector-Desvios`, formato dos eventos |
 | 3 | Luis Eduardo | `LuisDallas1` | Notificador por e-mail | `functions/notificador`, Gmail API e segredo (`scripts/gerar_token_gmail.py`, `scripts/04_segredo_gmail.sh`), componentes `C3-Componentes-Notificador`, ADR 3 (entrega "ao menos uma vez") |
 | 4 | Guilherme Lessa | `guilhermepls` | Histórico e consulta de desvios | `functions/consulta`, aba *Desvios* do painel, `scripts/13_firestore_indices.sh`, `scripts/14_desvios_exemplo.py`, conta `sa-consulta`, componentes `C3-Componentes-Consulta-Desvios` |
-| 5 | Wendel Rodrigues | `WendelRodriguesz` | Infraestrutura, repositório e integração da documentação | Scripts de infraestrutura (`scripts/00` a `03`, `08` a `12`), CI/CD (`.github/workflows/ci-cd.yml`), `docs/c4/workspace.dsl` (integração, Implantação), `docs/c4/codigo.md`, `docs/decisoes-arquiteturais.md`, `docs/visoes-4+1.md`, este documento |
+| 5 | Wendel Rodrigues | `WendelRodriguesz` | Infraestrutura, repositório e integração da documentação | Scripts de infraestrutura (`scripts/00` a `03`, `08` a `12`), CI/CD (`.github/workflows/ci-cd.yml`), `docs/c4/workspace.dsl` (integração, Implantação), `docs/c4/codigo.md`, `docs/decisoes-arquiteturais.md`, este documento |
 
 ## Contribuições registradas no Git
 

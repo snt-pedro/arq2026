@@ -23,7 +23,6 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 | [`docs/c4/diagramas.md`](docs/c4/diagramas.md) | Contexto, containers e componentes, com imagens de implantação e dos fluxos. |
 | [`docs/c4/workspace.dsl`](docs/c4/workspace.dsl) | Fonte do modelo C4 no Structurizr. Para editar de forma interativa, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/). Depois de mudar, rode `bash scripts/gerar_diagramas.sh` para regerar as imagens. |
 | [`docs/c4/codigo.md`](docs/c4/codigo.md) | Nível 4 (Código): formato dos eventos, modelo de dados, um diagrama por módulo e a sequência do fluxo principal. |
-| [`docs/visoes-4+1.md`](docs/visoes-4+1.md) | Onde está cada visão do Modelo 4+1 e os casos de uso. |
 | [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs 1 a 12), com contexto, decisão e consequências. |
 | [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Responsabilidades e contribuições registradas no Git. |
 | [Revisão da entrega final](docs/revisao-entrega-final.md) | Conferência do enunciado, pendências e roteiro da apresentação. |
@@ -40,7 +39,7 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 | `tests/` | Testes automatizados (Firestore e Cloud Tasks simulados em memória). |
 | `.github/workflows/` | CI/CD no GitHub Actions. |
 | `scripts/` | Criação da infraestrutura, em ordem numérica. |
-| `docs/` | Modelo C4, decisões arquiteturais, visões 4+1 e divisão de atividades. |
+| `docs/` | Modelo C4, decisões arquiteturais e divisão de atividades. |
 
 ## Implantação (no WSL)
 
