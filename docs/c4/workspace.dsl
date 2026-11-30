@@ -201,12 +201,6 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
     }
 
     views {
-        systemLandscape "Panorama-Saneamento" {
-            title "Panorama do monitoramento de saneamento"
-            include *
-            autoLayout lr
-        }
-
         systemContext monitoramento "C1-Contexto-Monitoramento" {
             title "C1 · Quem usa o monitoramento da rede"
             include *
@@ -222,12 +216,6 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
 
         container notificacao "C2-Containers-Notificacao" {
             title "C2 · Serviço de notificação por e-mail"
-            include *
-            autoLayout lr
-        }
-
-        container sensores "C2-Containers-Sensores" {
-            title "C2 · Rede de sensores simulados"
             include *
             autoLayout lr
         }
@@ -281,17 +269,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             autoLayout lr
         }
 
-        dynamic notificacao "Fluxo-2-Envio-do-Email" {
-            title "Entrega do alerta por e-mail"
-            monitoramento -> notificacao.filaAlertas "Enfileira o alerta (nome derivado da leitura)"
-            notificacao.filaAlertas -> notificacao.notificador "Entrega o alerta"
-            notificacao.notificador -> notificacao.bancoDestinatarios "Lê os destinatários do evento"
-            notificacao.notificador -> notificacao.cofre "Lê as credenciais OAuth (1ª vez da instância)"
-            notificacao.notificador -> gmail "Envia o e-mail via Gmail API"
-            autoLayout lr
-        }
-
-        dynamic monitoramento "Fluxo-3-Sensor-Sem-Cadastro" {
+        dynamic monitoramento "Fluxo-2-Sensor-Sem-Cadastro" {
             title "Aviso e cadastro de um sensor desconhecido"
             sensores -> monitoramento.filaLeituras "Enfileira leitura de sensor sem cadastro"
             monitoramento.filaLeituras -> monitoramento.dataDrift "Entrega a leitura"
@@ -302,15 +280,6 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             operador -> monitoramento.painel "Cadastra o sensor"
             monitoramento.painel -> monitoramento.bancoCadastro "Grava o sensor"
             monitoramento.painel -> monitoramento.bancoPendencias "Marca a pendência como resolvida"
-            autoLayout lr
-        }
-
-        dynamic monitoramento "Fluxo-4-Consulta-de-Desvios" {
-            title "Consulta de desvios pelo painel"
-            operador -> monitoramento.painel "Abre a aba Desvios e aplica filtros"
-            monitoramento.painel -> monitoramento.bancoAcesso "Confere se o e-mail é de um operador ativo"
-            monitoramento.painel -> monitoramento.consulta "Pede os desvios com o token da conta do painel"
-            monitoramento.consulta -> monitoramento.bancoDesvios "Lê os desvios (filtra, ordena e limita)"
             autoLayout lr
         }
 

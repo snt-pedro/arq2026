@@ -8,11 +8,12 @@ O operador acompanha a rede no painel. A equipe mantém o simulador, o monitoram
 
 | Abrir diagrama | O que observar |
 |---|---|
-| [Rede de sensores simulados](img/C2-Containers-Sensores.png) | O Scheduler aciona o simulador a cada cinco minutos. Ele lê o cadastro e coloca as medidas na fila de leituras. |
 | [Serviços e dados do monitoramento](img/C2-Containers-Monitoramento.png) | O detector grava estado, pendências e histórico. A consulta lê o histórico. O painel mantém o cadastro, controla o acesso e resolve pendências. |
 | [Serviço de notificação por e-mail](img/C2-Containers-Notificacao.png) | A fila de alertas aciona o notificador. Ele consulta os destinatários, obtém a credencial e envia a mensagem pelo Gmail. O painel edita os destinatários. |
 
 Os cilindros do Firestore agrupam coleções por responsabilidade. A implantação usa **um único banco físico**. O cofre de credenciais é o Secret Manager.
+
+A rede de sensores simulados tem só o agendador e o simulador. Os dois aparecem no C3 do simulador, logo abaixo.
 
 ## Componentes por serviço (C3) e código (C4)
 
@@ -33,12 +34,12 @@ O nível C4 reúne os diagramas dos cinco módulos, os campos das mensagens e os
 | Abrir diagrama | O que acompanhar |
 |---|---|
 | [Da leitura fora da faixa ao alerta](img/Fluxo-1-Alerta-de-Desvio.png) | A primeira pressão fora da faixa abre um episódio. As leituras seguintes também entram no histórico. |
-| [Entrega do alerta por e-mail](img/Fluxo-2-Envio-do-Email.png) | A tarefa chega ao notificador, que seleciona os destinatários e chama a Gmail API. |
-| [Aviso e cadastro de um sensor desconhecido](img/Fluxo-3-Sensor-Sem-Cadastro.png) | O detector abre uma pendência e o operador a resolve no painel. |
-| [Consulta de desvios pelo painel](img/Fluxo-4-Consulta-de-Desvios.png) | O painel envia os filtros à API privada, que lê o histórico. |
+| [Aviso e cadastro de um sensor desconhecido](img/Fluxo-2-Sensor-Sem-Cadastro.png) | O detector abre uma pendência e o operador a resolve no painel. |
+
+O caminho do alerta dentro do notificador está no C2 e no C3 da notificação. A consulta de desvios está no C3 da consulta.
 
 ## Implantação
 
-A visão física localiza as funções, filas, banco e painel nas regiões do Google Cloud. O panorama mostra as fronteiras entre os sistemas. [Implantação no GCP](img/Implantacao-GCP.png) · [Panorama do saneamento](img/Panorama-Saneamento.png)
+A visão física localiza as funções, filas, banco e painel nas regiões do Google Cloud. [Implantação no GCP](img/Implantacao-GCP.png)
 
 Para atualizar as imagens após editar o modelo, execute `bash scripts/gerar_diagramas.sh` com o Docker ativo. [Modelo Structurizr](workspace.dsl)

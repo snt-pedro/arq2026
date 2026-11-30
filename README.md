@@ -5,9 +5,9 @@ Trabalho final de Arquitetura de Software (UFC Quixadá, 2026.2). Aplicação do
 ## Funcionalidades
 
 - Simular sensores de pressão, vazão, pH, cloro e turbidez a cada cinco minutos.
-- Guardar as leituras fora da faixa e solicitar um alerta quando o sensor entra em desvio.
+- Guardar as leituras fora da faixa e enviar um alerta por e-mail quando o sensor entra em desvio.
 - Avisar sobre sensores sem cadastro e permitir que o operador resolva a pendência.
-- Ajustar faixas e destinatários, controlar o acesso e consultar o histórico pelo painel.
+- Pelo painel: ajustar faixas, cadastrar sensores, escolher os destinatários dos e-mails, controlar o acesso e consultar o histórico.
 
 ```
 Cloud Scheduler → simulador → [fila-leituras] → data-drift → [fila-alertas] → notificador → Gmail API
