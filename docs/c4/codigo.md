@@ -123,7 +123,7 @@ classDiagram
     }
 
     Alerta ..> Leitura : copia os campos
-    Desvio ..> Alerta : mesmo ID e mesmos campos
+    Desvio ..> Alerta : registra medida e limites da leitura
     EstadoSensor ..> Sensor : um por sensor
     EstadoSensor ..> Alerta : um por episódio
     AvisoCadastro ..> Leitura : copia os campos
@@ -135,7 +135,7 @@ classDiagram
 
 Os campos de auditoria (`atualizado_por`, `atualizado_em`, `cadastrado_por`...) que o painel grava foram omitidos.
 
-> A coleção `desvios` é gravada pelo Detector (`registrar_desvio()`) e lida pela Function `consulta`. O ID do documento é o mesmo nome da tarefa do alerta, então uma leitura repetida não gera dois registros. Ver o ADR 10 em [`../decisoes-arquiteturais.md`](../decisoes-arquiteturais.md).
+> A coleção `desvios` é gravada pelo Detector (`registrar_desvio()`) e lida pela Function `consulta`. Cada leitura fora da faixa tem um ID derivado de sensor, tipo e instante. A tarefa de alerta usa o ID da primeira leitura do episódio. Ver o ADR 10 em [`../decisoes-arquiteturais.md`](../decisoes-arquiteturais.md).
 
 ## 2. Simulador (`functions/simulador/main.py`)
 
@@ -203,9 +203,9 @@ Decisões dentro de `detectar()`, na ordem:
 4. Atualiza o estado do sensor com `atualizar_estado()` (transação em `estado_sensores`). Leitura mais antiga que a última vista não muda nada. Sensor normal que sai da faixa abre um episódio; sensor fora que volta fecha o episódio.
 5. `min <= medida <= max` → só log (200).
 6. Fora da faixa → `registrar_desvio()` grava `desvios/{id_alerta}` com `create()` (se já existe, segue). Toda leitura fora da faixa entra no histórico.
-7. Se o episódio já foi avisado → "desvio registrado", sem e-mail (200). Senão → `enfileirar_alerta()` com o `id_alerta` da **primeira** leitura do episódio e, depois, `marcar_avisado()` (200). Assim, um sensor fora da faixa por horas gera um e-mail só (ADR 12).
+7. Se o episódio já foi avisado → "desvio registrado", sem e-mail (200). Senão → `enfileirar_alerta()` com o `id_alerta` da **primeira** leitura do episódio e, depois, `marcar_avisado()` (200). O detector solicita um alerta por episódio (ADR 12).
 
-Gravar antes de enfileirar e marcar o aviso só depois garante que, se a fila falhar, a nova tentativa enfileira o alerta sem duplicar o desvio nem o e-mail.
+Em uma nova tentativa, o ID da leitura evita duplicar o histórico e o nome da tarefa protege o enfileiramento. O e-mail pode se repetir se o Gmail aceitar o envio e a função falhar antes de responder à fila (ADR 3).
 
 Qualquer exceção do Firestore ou do Cloud Tasks não é tratada de propósito: vira 500 e a fila tenta de novo.
 
@@ -369,5 +369,17 @@ sequenceDiagram
     NT->>SM: gmail-oauth (só na 1ª chamada da instância)
     NT->>GM: messages.send
     NT-->>FA: 200 enviado
-    Note over FL,NT: qualquer erro vira 5xx e a fila tenta de novo: até 20 vezes, espera de 10 s a 5 min
+    Note over FL,NT: Falhas temporárias geram nova tentativa (até 20 tentativas no total)
 ```
+
+## Como conferir no código
+
+| Serviço | Exemplo que pode ser repetido com pytest |
+|---|---|
+| Simulador | Gera uma leitura por sensor ativo · [test_simulador_enfileira_uma_leitura_por_sensor_ativo](../../tests/test_functions.py) |
+| Detector | Três leituras fora da faixa geram três registros e uma tarefa de alerta · [test_sensor_que_fica_fora_da_faixa_gera_um_email_por_episodio](../../tests/test_functions.py) |
+| Notificador | Seleciona os destinatários inscritos no evento · [test_notificador_envia_so_para_destinatarios_do_evento](../../tests/test_functions.py) |
+| Consulta | Devolve primeiro os desvios mais recentes · [test_lista_do_mais_recente_para_o_mais_antigo](../../tests/test_consulta.py) |
+| Painel | A aba exibe o resultado da consulta · [test_desvios_mostra_o_que_a_consulta_devolve](../../tests/test_painel.py) |
+
+Para repetir o exemplo do detector, execute `pytest -q tests/test_functions.py -k sensor_que_fica_fora_da_faixa`. Na demonstração com GCP, procure o mesmo sensor nas mensagens “Desvio detectado” do detector e “E-mail enviado” do notificador. Os comandos para ler os logs estão no [README](../../README.md).

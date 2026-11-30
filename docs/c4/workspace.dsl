@@ -18,31 +18,31 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             sensores = softwareSystem "Rede de Sensores IoT (simulada)" "Sensores instalados na rede de água e esgoto. Neste trabalho, são simulados no GCP." {
                 agendador = container "Agendador" "Dispara a simulação das leituras em intervalos fixos (a cada 5 minutos)." "Cloud Scheduler" "GCP"
                 simulador = container "Simulador de Sensores" "Gera leituras de vários tipos (pH, pressão, vazão...) no formato {sensor, tipo, medida, unidade, timestamp} e as publica na fila de leituras." "Cloud Run functions / Python" "Function" {
-                    orquestrador = component "Orquestrador da Simulação" "Lê os tipos de medida e os sensores ativos e monta uma leitura por sensor. Às vezes inclui a leitura de um sensor sem cadastro (novo-<tipo>-1..3)." "Python: simular()"
-                    gerador = component "Gerador de Medidas" "Sorteia a medida dentro da faixa do tipo ou, com probabilidade PROB_DESVIO, fora dela." "Python: gerar_medida()"
-                    publicador = component "Publicador de Leituras" "Cria a tarefa na fila de leituras, com token OIDC da conta sa-invocador." "Python: enfileirar()"
+                    orquestrador = component "Orquestrador da Simulação" "Coordena a simulação de cada sensor ativo." "Python · simular()"
+                    gerador = component "Gerador de Medidas" "Sorteia medidas dentro e fora da faixa." "Python · gerar_medida()"
+                    publicador = component "Publicador de Leituras" "Cria a tarefa para a fila." "Python · enfileirar()"
                 }
             }
 
             monitoramento = softwareSystem "Sistema de Monitoramento da Rede" "Recebe as leituras, detecta desvios e mantém o cadastro da rede. Os avisos por e-mail são delegados ao Serviço de Notificação." {
                 filaLeituras = container "Fila de Leituras" "Guarda as leituras e as entrega, uma a uma, para análise. Faz novas tentativas em caso de falha." "Cloud Tasks" "Fila"
-                dataDrift = container "Detector de Desvios (Data Drift)" "Confere o sensor e a faixa aceitável do tipo da leitura (ex.: pH entre 6 e 9,5). Fora da faixa, grava o desvio no histórico e publica um alerta por episódio; sensor sem cadastro vira pendência." "Cloud Run functions / Python" "Function" {
-                    detector = component "Detector" "Valida o formato e a medida, confere se o sensor está cadastrado, ativo e com o tipo certo e compara a medida com a faixa do tipo. Erro permanente responde 200; erro temporário, 500." "Python: detectar(), descartar()"
-                    pendencias = component "Registro de Pendências" "Cria, atualiza ou reabre o sensor em sensores_pendentes numa transação e decide se o operador ainda precisa ser avisado no episódio." "Python: registrar_sensor_pendente(), _atualizar_pendente()"
-                    episodios = component "Controle de Episódios" "Guarda se cada sensor está dentro ou fora da faixa. Abre um episódio quando o sensor sai da faixa e o fecha quando ele volta; ignora leituras mais antigas que a última vista. Reduz alertas repetidos." "Python: atualizar_estado(), _atualizar_estado(), marcar_avisado()"
-                    historico = component "Registro de Desvios" "Grava o desvio em desvios/{id do alerta} com create(): uma entrega repetida não duplica nem sobrescreve o registro. Calcula a situação (acima ou abaixo da faixa)." "Python: registrar_desvio()"
-                    publicador = component "Publicador de Alertas" "Cria a tarefa na fila de alertas com um nome derivado da leitura (hash). O Cloud Tasks recusa nome repetido, então o alerta não duplica." "Python: enfileirar_alerta(), id_tarefa()"
+                dataDrift = container "Detector de Desvios" "Compara a leitura com a faixa, grava desvios e enfileira alertas. Registra sensores sem cadastro." "Cloud Run functions / Python" "Function" {
+                    detector = component "Detector" "Confere o cadastro do sensor e compara a medida com os limites." "Python · detectar()"
+                    pendencias = component "Registro de Pendências" "Registra sensores que enviaram leituras sem cadastro." "Python · registrar_sensor_pendente()"
+                    episodios = component "Controle de Episódios" "Guarda quando o sensor sai da faixa, volta ao normal e tem alerta enfileirado." "Python · atualizar_estado(), marcar_avisado()"
+                    historico = component "Registro de Desvios" "Guarda cada leitura fora da faixa uma vez." "Python · registrar_desvio()"
+                    publicador = component "Publicador de Alertas" "Cria uma tarefa com nome estável para o alerta." "Python · enfileirar_alerta()"
                 }
                 consulta = container "Consulta de Desvios" "API somente leitura (GET /desvios) que lista os desvios do mais recente ao mais antigo, com filtros por sensor, tipo, situação e data. É privada: só o painel e a equipe autorizada a chamam." "Cloud Run functions / Python" "Function" {
-                    rota = component "Rota GET /desvios" "Aceita só GET em / ou /desvios, executa a consulta e devolve {total, desvios} em JSON. Filtro inválido responde 400." "Python: consultar()"
-                    montador = component "Montador da Consulta" "Valida os parâmetros (sensor, tipo, situacao, desde, limite) e monta a query: filtros, ordem por detectado_em decrescente e limite." "Python: montar_consulta(), ler_limite(), ler_desde()"
+                    rota = component "Rota GET /desvios" "Recebe filtros e devolve a lista de desvios em JSON." "Python · consultar()"
+                    montador = component "Montador da Consulta" "Valida os filtros e monta a consulta ao histórico." "Python · montar_consulta()"
                 }
-                painel = container "Painel do Operador" "Tela web para ajustar as faixas, cadastrar sensores, resolver pendências, gerenciar destinatários e operadores e consultar os desvios. Só entram operadores autorizados." "Cloud Run / Python (Flask)" "Web" {
-                    seguranca = component "Segurança" "Login com Google (OIDC); confere a cada requisição se o e-mail está ativo em operadores; exige token CSRF em todo POST." "Flask + Authlib: login(), callback(), logout(), operador_ativo(), sessao_valida(), login_obrigatorio(), verificar_csrf()"
-                    gestaoRede = component "Gestão de Faixas e Sensores" "Cria e edita tipos de medida e faixas; cadastra, edita e descadastra sensores; ao cadastrar um sensor pendente, marca a pendência como resolvida." "Flask: painel(), salvar_tipo(), excluir_tipo(), salvar_sensor(), resolver_pendente(), excluir_sensor()"
-                    gestaoPessoas = component "Gestão de Destinatários e Operadores" "Define quem recebe cada tipo de e-mail e quem pode entrar no painel. Registra quem alterou e quando." "Flask: salvar_destinatario(), excluir_destinatario(), adicionar_operador(), alternar_operador()"
-                    paginasPublicas = component "Páginas Públicas" "Página inicial, política de privacidade e termos de uso. Abertas sem login, como exige o Branding da tela de consentimento do OAuth." "Flask: inicio(), privacidade(), termos()"
-                    abaDesvios = component "Aba Desvios" "Repassa só os filtros conhecidos à Function de consulta, com um token de identidade da conta sa-painel." "Flask: desvios(), buscar_desvios()"
+                painel = container "Painel do Operador" "Permite gerenciar a rede, os destinatários e o acesso. Exibe o histórico de desvios." "Cloud Run / Python (Flask)" "Web" {
+                    seguranca = component "Segurança" "Autentica o operador e protege as rotas de gestão." "Python · login(), login_obrigatorio()"
+                    gestaoRede = component "Gestão de Faixas e Sensores" "Mantém faixas, sensores e pendências de cadastro." "Python · painel(), salvar_sensor()"
+                    gestaoPessoas = component "Gestão de Destinatários e Operadores" "Mantém destinatários de alertas e permissões de acesso." "Python · salvar_destinatario(), alternar_operador()"
+                    paginasPublicas = component "Páginas Públicas" "Exibe início, privacidade e termos de uso." "Python · inicio(), privacidade(), termos()"
+                    abaDesvios = component "Aba Desvios" "Repassa filtros à API de consulta e mostra o histórico." "Python · desvios(), buscar_desvios()"
                 }
 
                 # Banco por serviço (bancos lógicos; o dono aparece na descrição)
@@ -50,26 +50,33 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
                 bancoPendencias = container "Banco de Pendências" "Sensores que enviaram dados sem estar cadastrados. Dono: Detector de Desvios. O Painel marca a pendência como resolvida." "Firestore: sensores_pendentes" "Banco"
                 bancoAcesso = container "Banco de Acesso" "Operadores autorizados a entrar no painel. Dono: Painel do Operador." "Firestore: operadores" "Banco"
                 bancoEstado = container "Banco de Estado dos Sensores" "Situação atual de cada sensor (dentro ou fora da faixa) e se o episódio aberto já foi avisado. Dono: Detector de Desvios." "Firestore: estado_sensores" "Banco"
-                bancoDesvios = container "Banco de Desvios" "Histórico dos desvios detectados, um documento por alerta (mesmo ID da tarefa). Dono: Detector de Desvios, que grava. A Consulta de Desvios só lê." "Firestore: desvios" "Banco"
+                bancoDesvios = container "Banco de Desvios" "Histórico com um documento por leitura fora da faixa. O Detector grava e a Consulta lê." "Firestore: desvios" "Banco"
             }
 
             notificacao = softwareSystem "Serviço de Notificação por E-mail" "Recebe eventos (desvio ou sensor não cadastrado) e avisa as pessoas certas por e-mail." {
                 filaAlertas = container "Fila de Alertas" "Recebe e entrega alertas ao Notificador. Em caso de falha, faz novas tentativas até o limite configurado." "Cloud Tasks" "Fila"
                 notificador = container "Notificador por E-mail" "Monta e envia o e-mail de alerta para os destinatários do evento." "Cloud Run functions / Python" "Function" {
-                    receptor = component "Receptor de Eventos" "Confere o tipo do evento (desvio ou sensor_nao_cadastrado) e os campos obrigatórios. Sem destinatário, responde 503 e a fila tenta de novo." "Python: notificar()"
-                    seletor = component "Seletor de Destinatários" "Escolhe os destinatários ativos que pediram aquele tipo de evento. Usa EMAIL_DESTINO como reserva." "Python: destinatarios()"
-                    formatador = component "Formatador de E-mail" "Monta o assunto e o corpo de cada tipo de evento, com horário local (America/Fortaleza)." "Python: montar_email_desvio(), montar_email_cadastro(), novo_email(), hora_local()"
-                    clienteGmail = component "Cliente Gmail" "Lê as credenciais OAuth no cofre e prepara o acesso à Gmail API." "Python: gmail()"
+                    receptor = component "Receptor de Eventos" "Valida o evento e solicita o envio da mensagem." "Python · notificar()"
+                    seletor = component "Seletor de Destinatários" "Busca destinatários ativos para o tipo de alerta." "Python · destinatarios()"
+                    formatador = component "Formatador de E-mail" "Monta assunto e corpo para desvio ou sensor sem cadastro." "Python · montar_email_desvio(), montar_email_cadastro()"
+                    clienteGmail = component "Cliente Gmail" "Obtém as credenciais e prepara o cliente da Gmail API." "Python · gmail()"
                 }
                 bancoDestinatarios = container "Banco de Destinatários" "Quem recebe cada tipo de evento. Dono: Notificador. Editado pelo Painel do Operador." "Firestore: destinatarios" "Banco"
                 cofre = container "Cofre de Credenciais" "Guarda as credenciais OAuth usadas para enviar e-mails pela conta do Gmail." "Secret Manager" "Cofre"
             }
         }
 
-        loginGoogle = softwareSystem "Login do Google" "Provedor de identidade (OpenID Connect) usado para autenticar o operador." "Externo"
-        gmail = softwareSystem "Gmail" "Serviço de e-mail usado para entregar os alertas." "Externo"
+        loginGoogle = softwareSystem "Login do Google (externo)" "Serviço do Google, fora do nosso sistema. Provedor de identidade (OpenID Connect) usado para autenticar o operador." "Externo"
+        gmail = softwareSystem "Gmail (externo)" "Serviço de e-mail do Google, fora do nosso sistema, usado para entregar os alertas." "Externo"
 
-        # Nível 2: containers (as relações do nível 1 são deduzidas automaticamente)
+        # Resumo das relações do contexto. Os containers abaixo detalham cada ligação.
+        sensores -> monitoramento "Fornece leituras e consulta o cadastro de sensores"
+        monitoramento -> notificacao "Solicita alertas e mantém os destinatários"
+        operador -> monitoramento "Gerencia a rede e consulta desvios"
+        monitoramento -> loginGoogle "Autentica operadores"
+        notificacao -> gmail "Envia os avisos por e-mail"
+
+        # Nível 2: containers
         # Rede de Sensores
         sensores.agendador -> sensores.simulador "Aciona periodicamente" "HTTPS (cron)"
         sensores.simulador -> monitoramento.filaLeituras "Publica leituras em" "Cloud Tasks API"
@@ -81,7 +88,7 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.dataDrift -> monitoramento.bancoPendencias "Lê e grava sensores pendentes" "Firestore API"
         monitoramento.dataDrift -> monitoramento.bancoDesvios "Grava desvios" "Firestore API"
         monitoramento.dataDrift -> monitoramento.bancoEstado "Lê e grava o estado de cada sensor" "Firestore API"
-        monitoramento.dataDrift -> notificacao.filaAlertas "Publica alertas de desvio e avisos de sensor não cadastrado em" "Cloud Tasks API"
+        monitoramento.dataDrift -> notificacao.filaAlertas "Enfileira alertas de desvio e cadastro" "Cloud Tasks API"
         monitoramento.consulta -> monitoramento.bancoDesvios "Lê desvios" "Firestore API"
         operador -> monitoramento.painel "Cadastra sensores, ajusta faixas e consulta desvios" "HTTPS"
         monitoramento.painel -> loginGoogle "Autentica operadores com" "OpenID Connect"
@@ -120,7 +127,8 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
 
         # Nível 3: Consulta de Desvios
         monitoramento.consulta.rota -> monitoramento.consulta.montador "Usa para validar filtros e montar a query"
-        monitoramento.consulta.rota -> monitoramento.bancoDesvios "Lê desvios" "Firestore API"
+        monitoramento.consulta.montador -> monitoramento.bancoDesvios "Seleciona a coleção e os filtros" "Firestore API"
+        monitoramento.consulta.rota -> monitoramento.bancoDesvios "Executa a consulta" "Firestore API"
 
         # Nível 3: Painel do Operador
         operador -> monitoramento.painel.seguranca "Entra com a conta Google" "HTTPS"
@@ -137,16 +145,17 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
         monitoramento.painel.gestaoRede -> monitoramento.bancoPendencias "Lista e resolve pendências" "Firestore API"
         monitoramento.painel.gestaoPessoas -> monitoramento.bancoAcesso "Lê e grava operadores" "Firestore API"
         monitoramento.painel.gestaoPessoas -> notificacao.bancoDestinatarios "Lê e grava destinatários" "Firestore API"
+        monitoramento.painel.abaDesvios -> monitoramento.bancoCadastro "Lista sensores e tipos para os filtros" "Firestore API"
         monitoramento.painel.abaDesvios -> monitoramento.consulta.rota "Busca desvios em" "HTTPS (token de identidade)"
 
         # Nível 3: Notificador
         notificacao.filaAlertas -> notificacao.notificador.receptor "Entrega alertas para" "HTTPS (push, OIDC)"
         notificacao.notificador.receptor -> notificacao.notificador.seletor "Usa para escolher os destinatários"
         notificacao.notificador.receptor -> notificacao.notificador.formatador "Usa para montar o e-mail"
-        notificacao.notificador.receptor -> notificacao.notificador.clienteGmail "Usa para enviar o e-mail"
+        notificacao.notificador.receptor -> notificacao.notificador.clienteGmail "Obtém o cliente autenticado"
         notificacao.notificador.seletor -> notificacao.bancoDestinatarios "Lê destinatários ativos" "Firestore API"
         notificacao.notificador.clienteGmail -> notificacao.cofre "Lê credenciais OAuth" "Secret Manager API"
-        notificacao.notificador.clienteGmail -> gmail "Envia e-mails por" "Gmail API (HTTPS)"
+        notificacao.notificador.receptor -> gmail "Envia e-mails por" "Gmail API (HTTPS)"
 
         # Implantação (visão física): tudo é serviço gerenciado pelo Google.
         # Nenhum servidor é criado, atualizado ou escalado pela equipe.
@@ -192,62 +201,76 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
     }
 
     views {
-        systemLandscape "Panorama" "Visão geral da empresa e dos sistemas externos." {
+        systemLandscape "Panorama-Saneamento" {
+            title "Panorama do monitoramento de saneamento"
             include *
             autoLayout lr
         }
 
-        systemContext monitoramento "C1-Contexto" "Nível 1: o Sistema de Monitoramento e quem se relaciona com ele." {
+        systemContext monitoramento "C1-Contexto-Monitoramento" {
+            title "C1 · Quem usa o monitoramento da rede"
+            include *
+            include gmail
+            autoLayout lr
+        }
+
+        container monitoramento "C2-Containers-Monitoramento" {
+            title "C2 · Serviços e dados do monitoramento"
             include *
             autoLayout lr
         }
 
-        container monitoramento "C2-Containers" "Nível 2 (estático): containers do Sistema de Monitoramento, com um banco lógico por serviço." {
+        container notificacao "C2-Containers-Notificacao" {
+            title "C2 · Serviço de notificação por e-mail"
             include *
             autoLayout lr
         }
 
-        container notificacao "C2-Notificacao" "Nível 2 (estático): containers do Serviço de Notificação por E-mail." {
+        container sensores "C2-Containers-Sensores" {
+            title "C2 · Rede de sensores simulados"
             include *
             autoLayout lr
         }
 
-        container sensores "C2-Sensores" "Nível 2 (estático): como os sensores são simulados." {
+        component sensores.simulador "C3-Componentes-Simulador" {
+            title "C3 · Simulador de sensores"
             include *
             autoLayout lr
         }
 
-        component sensores.simulador "C3-Simulador" "Nível 3 (estático): componentes do Simulador de Sensores (functions/simulador/main.py)." {
+        component monitoramento.dataDrift "C3-Componentes-Detector-Desvios" {
+            title "C3 · Detector de desvios"
             include *
             autoLayout lr
         }
 
-        component monitoramento.dataDrift "C3-Data-Drift" "Nível 3 (estático): componentes do Detector de Desvios (functions/data_drift/main.py)." {
+        component monitoramento.consulta "C3-Componentes-Consulta-Desvios" {
+            title "C3 · Consulta do histórico de desvios"
             include *
             autoLayout lr
         }
 
-        component monitoramento.consulta "C3-Consulta" "Nível 3 (estático): componentes da Consulta de Desvios (functions/consulta/main.py)." {
+        component monitoramento.painel "C3-Componentes-Painel" {
+            title "C3 · Painel do operador"
             include *
             autoLayout lr
         }
 
-        component monitoramento.painel "C3-Painel" "Nível 3 (estático): componentes do Painel do Operador (painel/app.py)." {
+        component notificacao.notificador "C3-Componentes-Notificador" {
+            title "C3 · Notificador por e-mail"
             include *
             autoLayout lr
         }
 
-        component notificacao.notificador "C3-Notificador" "Nível 3 (estático): componentes do Notificador (functions/notificador/main.py)." {
+        deployment * "Produção" "Implantacao-GCP" {
+            title "Onde cada serviço roda no Google Cloud"
             include *
+            exclude "*->*"
             autoLayout lr
         }
 
-        deployment * "Produção" "Implantacao" "Implantação no GCP: onde cada container roda. Todos os nós são serviços gerenciados (serverless)." {
-            include *
-            autoLayout lr
-        }
-
-        dynamic monitoramento "Fluxo-Alerta" "Caminho de uma leitura fora da faixa até o e-mail. Leituras seguintes do mesmo episódio só vão para o histórico." {
+        dynamic monitoramento "Fluxo-1-Alerta-de-Desvio" {
+            title "Da leitura fora da faixa ao alerta"
             sensores -> monitoramento.filaLeituras "Enfileira {sensor, tipo, medida, unidade, timestamp}"
             monitoramento.filaLeituras -> monitoramento.dataDrift "Entrega a leitura"
             monitoramento.dataDrift -> monitoramento.bancoCadastro "Lê o sensor e a faixa do tipo"
@@ -258,7 +281,8 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             autoLayout lr
         }
 
-        dynamic notificacao "Fluxo-Notificacao" "O que acontece dentro do Serviço de Notificação quando chega um alerta." {
+        dynamic notificacao "Fluxo-2-Envio-do-Email" {
+            title "Entrega do alerta por e-mail"
             monitoramento -> notificacao.filaAlertas "Enfileira o alerta (nome derivado da leitura)"
             notificacao.filaAlertas -> notificacao.notificador "Entrega o alerta"
             notificacao.notificador -> notificacao.bancoDestinatarios "Lê os destinatários do evento"
@@ -267,7 +291,8 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             autoLayout lr
         }
 
-        dynamic monitoramento "Fluxo-Sensor-Nao-Cadastrado" "Sensor desconhecido envia dados: o operador é avisado uma única vez." {
+        dynamic monitoramento "Fluxo-3-Sensor-Sem-Cadastro" {
+            title "Aviso e cadastro de um sensor desconhecido"
             sensores -> monitoramento.filaLeituras "Enfileira leitura de sensor sem cadastro"
             monitoramento.filaLeituras -> monitoramento.dataDrift "Entrega a leitura"
             monitoramento.dataDrift -> monitoramento.bancoCadastro "Procura o sensor: não existe"
@@ -280,7 +305,8 @@ workspace "Saneamento Quixadá - Monitoramento IoT" "Modelo C4 do sistema server
             autoLayout lr
         }
 
-        dynamic monitoramento "Fluxo-Consulta-Desvios" "O operador consulta o histórico de desvios no painel." {
+        dynamic monitoramento "Fluxo-4-Consulta-de-Desvios" {
+            title "Consulta de desvios pelo painel"
             operador -> monitoramento.painel "Abre a aba Desvios e aplica filtros"
             monitoramento.painel -> monitoramento.bancoAcesso "Confere se o e-mail é de um operador ativo"
             monitoramento.painel -> monitoramento.consulta "Pede os desvios com o token da conta do painel"

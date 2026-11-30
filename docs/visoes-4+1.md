@@ -1,16 +1,12 @@
-# Visões da arquitetura (C4 e Modelo 4+1)
+# O sistema pelas visões do modelo 4+1
 
-O sistema está documentado com o **modelo C4** no Structurizr (`docs/c4/workspace.dsl`). Todas as visões estão exportadas como imagem em [`c4/diagramas.md`](c4/diagramas.md).
-
-A tabela abaixo mostra onde cada visão do **Modelo 4+1** (Kruchten) aparece.
-
-| Visão 4+1 | Pergunta | Onde está | Diagramas |
-|---|---|---|---|
-| **Cenários (+1)** | O que o sistema precisa fazer? | Este arquivo, seção [Casos de uso](#cenários-casos-de-uso) | Casos de uso; visões dinâmicas `Fluxo-*` |
-| **Lógica** | Quais são as partes e como se relacionam? | [`c4/diagramas.md`](c4/diagramas.md) | `C1-Contexto`, `C2-Containers`, `C2-Notificacao`, `C2-Sensores`, `C3-*` (C2 e C3 são estáticos; um banco lógico por serviço); modelo de dados em [`c4/codigo.md`](c4/codigo.md#1-formato-dos-eventos-e-dos-dados) |
-| **Processo** | Como as partes conversam em tempo de execução? | [`c4/diagramas.md`](c4/diagramas.md#visões-dinâmicas) e [`c4/codigo.md`](c4/codigo.md#7-sequência-do-fluxo-principal-leitura-fora-da-faixa-até-o-e-mail) | `Fluxo-Alerta`, `Fluxo-Notificacao`, `Fluxo-Sensor-Nao-Cadastrado`, `Fluxo-Consulta-Desvios`; diagrama de sequência |
-| **Desenvolvimento** | Como o código está organizado? | [`c4/codigo.md`](c4/codigo.md) e a seção abaixo | Nível 4 (Código): um diagrama por módulo |
-| **Física** | Onde cada parte roda? | [`c4/diagramas.md`](c4/diagramas.md#implantação) | `Implantacao` |
+| Visão | Pergunta | Onde ver |
+|---|---|---|
+| Lógica | Que partes compõem o sistema e quem usa cada dado? | [Containers e dados](c4/diagramas.md#containers-e-dados-c2) e [modelo de dados](c4/codigo.md#modelo-de-dados) |
+| Desenvolvimento | Onde cada responsabilidade está implementada? | [Diagramas por módulo](c4/codigo.md) e organização do repositório abaixo |
+| Processo | Como a leitura vira um alerta? | [Fluxos em execução](c4/diagramas.md#fluxos-em-execução) |
+| Física | Onde rodam os serviços e onde ficam os dados? | [Implantação no GCP](c4/img/Implantacao-GCP.png) |
+| Cenários (+1) | O que o operador consegue fazer? | [Casos de uso](#cenários-casos-de-uso) |
 
 ## Cenários (casos de uso)
 
@@ -19,7 +15,7 @@ flowchart LR
     operador(["Operador da Rede"])
     tempo(["Agendador (a cada 5 min)"])
 
-    subgraph sistema["Sistema de Monitoramento da Rede"]
+    subgraph sistema["Monitoramento de saneamento — solução completa"]
         uc1(["UC1 Receber alerta de medida fora da faixa"])
         uc2(["UC2 Ser avisado de sensor sem cadastro"])
         uc3(["UC3 Entrar no painel com a conta Google"])
@@ -42,22 +38,22 @@ flowchart LR
     operador --- uc8
 ```
 
-| Caso de uso | Containers envolvidos | Visão dinâmica |
+| Caso de uso | Containers envolvidos | Diagrama relacionado |
 |---|---|---|
-| UC1 Receber alerta de medida fora da faixa | simulador → fila-leituras → data-drift → fila-alertas → notificador → Gmail | `Fluxo-Alerta`, `Fluxo-Notificacao` |
-| UC2 Ser avisado de sensor sem cadastro (e cadastrá-lo) | data-drift → Banco de Pendências; Serviço de Notificação; painel | `Fluxo-Sensor-Nao-Cadastrado` |
-| UC3 Entrar no painel | painel → Login do Google; Banco de Acesso | `C3-Painel` |
-| UC4 a UC7 Cadastros | painel → Banco do Cadastro, Banco de Pendências, Banco de Acesso e Banco de Destinatários | `C3-Painel` |
-| UC8 Consultar desvios | painel → consulta → Banco de Desvios | `Fluxo-Consulta-Desvios` |
-| UC9 Simular leituras | agendador → simulador → fila-leituras | `C2-Sensores`, `C3-Simulador` |
+| UC1 Receber alerta de medida fora da faixa | simulador → fila-leituras → data-drift → fila-alertas → notificador → Gmail | `Fluxo-1-Alerta-de-Desvio`, `Fluxo-2-Envio-do-Email` |
+| UC2 Ser avisado de sensor sem cadastro (e cadastrá-lo) | data-drift → Banco de Pendências; Serviço de Notificação; painel | `Fluxo-3-Sensor-Sem-Cadastro` |
+| UC3 Entrar no painel | painel → Login do Google; Banco de Acesso | `C3-Componentes-Painel` |
+| UC4 a UC7 Cadastros | painel → Banco do Cadastro, Banco de Pendências, Banco de Acesso e Banco de Destinatários | `C3-Componentes-Painel` |
+| UC8 Consultar desvios | painel → consulta → Banco de Desvios | `Fluxo-4-Consulta-de-Desvios` |
+| UC9 Simular leituras | agendador → simulador → fila-leituras | `C2-Containers-Sensores`, `C3-Componentes-Simulador` |
 
 ### Cenário crítico: medida fora da faixa (UC1)
 
 1. O Cloud Scheduler aciona o simulador, que enfileira uma leitura por sensor ativo.
 2. A fila entrega cada leitura ao detector, que lê o sensor e a faixa do tipo no Firestore.
-3. A medida está fora da faixa: o detector enfileira um alerta com nome derivado da leitura.
+3. O detector grava cada leitura fora da faixa no histórico. Ao abrir um episódio, solicita um alerta com o ID da primeira leitura. Uma leitura normal encerra o episódio.
 4. A fila de alertas (entrada do Serviço de Notificação) entrega o alerta ao notificador, que escolhe os destinatários e envia o e-mail pela Gmail API.
-5. Se qualquer passo falhar por erro temporário, a fila tenta de novo (até 20 vezes).
+5. Se uma função acionada por fila devolver erro temporário, o Cloud Tasks tenta entregar a tarefa novamente, até o limite configurado.
 
 ## Desenvolvimento: organização do repositório
 
