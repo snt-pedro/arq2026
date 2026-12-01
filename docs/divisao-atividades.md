@@ -16,10 +16,8 @@ Exemplos do histórico do repositório. A tabela acima descreve as responsabilid
 
 | Integrante | Uma contribuição que pode mostrar |
 |---|---|
-| Pedro Santana | Painel e CI/CD · [7ae6841](https://github.com/snt-pedro/arq2026/commit/7ae6841) |
+| Pedro Santana | Simulador de sensores e primeira versão do fluxo · [97dedd5](https://github.com/snt-pedro/arq2026/commit/97dedd5) |
 | Luiz Eduardo Borges | Controle de episódios de desvio · [e3719aa](https://github.com/snt-pedro/arq2026/commit/e3719aa) |
 | Luis Eduardo | Revisão dos diagramas C4 · [03c23be](https://github.com/snt-pedro/arq2026/commit/03c23be) |
 | Guilherme Lessa | API de consulta de desvios · [9810920](https://github.com/snt-pedro/arq2026/commit/9810920) |
 | Wendel Rodrigues | Diagramas de componentes, código e implantação · [9d92a87](https://github.com/snt-pedro/arq2026/commit/9d92a87) |
-
-As datas, a conferência dos entregáveis e a sugestão de fala de cada integrante estão na [revisão da entrega final](revisao-entrega-final.md).

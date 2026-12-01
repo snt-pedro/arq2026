@@ -155,7 +155,7 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 **Decisão.**
 
-- **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers. A visão `Fluxo-Alerta-Componentes` foi removida.
+- **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers.
 - **Banco por serviço (lógico):** o Firestore aparece como seis bancos, cada um com um dono: Cadastro da Rede (`tipos_medida`, `sensores`; Painel), Pendências (`sensores_pendentes`; Detector), Acesso (`operadores`; Painel), Desvios (`desvios`; Detector), Estado dos Sensores (`estado_sensores`; Detector, ver ADR 12) e Destinatários (`destinatarios`; Notificador). **Fisicamente, continuam no mesmo banco `(default)`**, como mostra a visão de Implantação.
 - **Notificação à parte:** a fila de alertas, o Notificador, o Banco de Destinatários e o Cofre formam o sistema **Serviço de Notificação por E-mail**. O Detector conhece a fila de entrada e a URL de destino. O Painel também acessa os destinatários no Firestore. O Gmail continua como sistema externo.
 

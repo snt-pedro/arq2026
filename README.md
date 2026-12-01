@@ -25,7 +25,6 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 | [`docs/c4/codigo.md`](docs/c4/codigo.md) | Nível 4 (Código): formato dos eventos, modelo de dados, um diagrama por módulo e a sequência do fluxo principal. |
 | [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs 1 a 12), com contexto, decisão e consequências. |
 | [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Responsabilidades e contribuições registradas no Git. |
-| [Revisão da entrega final](docs/revisao-entrega-final.md) | Conferência do enunciado, pendências e roteiro da apresentação. |
 
 ## Estrutura
 

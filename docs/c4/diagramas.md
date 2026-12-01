@@ -27,13 +27,13 @@ Cada C3 abre um serviço e mostra suas partes e dependências. As setas indicam 
 | [Consulta do histórico](img/C3-Componentes-Consulta-Desvios.png) | Quem valida os filtros e busca os desvios? | [consulta/main.py](../../functions/consulta/main.py) |
 | [Painel do operador](img/C3-Componentes-Painel.png) | Como se ligam login, cadastros e consulta? | [painel/app.py](../../painel/app.py) |
 
-O nível C4 reúne os diagramas dos cinco módulos, os campos das mensagens e os testes correspondentes. [Abrir diagramas de código](codigo.md)
+O nível 4 (código) reúne os diagramas dos cinco módulos, os campos das mensagens e os testes correspondentes. [Abrir diagramas de código](codigo.md)
 
 ## Fluxos em execução
 
 | Abrir diagrama | O que acompanhar |
 |---|---|
-| [Da leitura fora da faixa ao alerta](img/Fluxo-1-Alerta-de-Desvio.png) | A primeira pressão fora da faixa abre um episódio. As leituras seguintes também entram no histórico. |
+| [Da leitura fora da faixa ao alerta](img/Fluxo-1-Alerta-de-Desvio.png) | A primeira leitura fora da faixa abre um episódio. As leituras seguintes também entram no histórico. |
 | [Aviso e cadastro de um sensor desconhecido](img/Fluxo-2-Sensor-Sem-Cadastro.png) | O detector abre uma pendência e o operador a resolve no painel. |
 
 O caminho do alerta dentro do notificador está no C2 e no C3 da notificação. A consulta de desvios está no C3 da consulta.
