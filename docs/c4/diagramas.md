@@ -1,121 +1,45 @@
-# Diagramas C4
+# Arquitetura do monitoramento de saneamento
 
-Todas as visões do modelo [`workspace.dsl`](workspace.dsl), exportadas como imagem. O nível 4 (Código) está em [`codigo.md`](codigo.md), em Mermaid.
+O operador acompanha a rede no painel. A equipe mantém o simulador, o monitoramento e a notificação. O notificador roda no Cloud Run e chama a Gmail API para enviar o e-mail. O Login do Google autentica quem entra no painel.
 
-As imagens são geradas a partir do `workspace.dsl` e não devem ser editadas à mão. Depois de mudar o modelo, rode:
+![C1 · Contexto do monitoramento da rede de saneamento](img/C1-Contexto-Monitoramento.png)
 
-```bash
-bash scripts/gerar_diagramas.sh   # valida o DSL e regera docs/c4/img/ (precisa de Docker)
-```
+## Containers e dados (C2)
 
-| Nível | Visões |
+| Abrir diagrama | O que observar |
 |---|---|
-| Panorama | [Panorama](#panorama) |
-| 1. Contexto | [C1-Contexto](#c1-contexto) |
-| 2. Containers | [C2-Containers](#c2-containers), [C2-Notificacao](#c2-notificacao), [C2-Sensores](#c2-sensores) |
-| 3. Componentes | [C3-Simulador](#c3-simulador), [C3-Data-Drift](#c3-data-drift), [C3-Notificador](#c3-notificador), [C3-Consulta](#c3-consulta), [C3-Painel](#c3-painel) |
-| 4. Código | [`codigo.md`](codigo.md) |
-| Implantação | [Implantacao](#implantacao) |
-| Dinâmicas (fluxos) | [Fluxo-Alerta](#fluxo-alerta), [Fluxo-Notificacao](#fluxo-notificacao), [Fluxo-Sensor-Nao-Cadastrado](#fluxo-sensor-nao-cadastrado), [Fluxo-Consulta-Desvios](#fluxo-consulta-desvios) |
+| [Serviços e dados do monitoramento](img/C2-Containers-Monitoramento.png) | O detector grava estado, pendências e histórico. A consulta lê o histórico. O painel mantém o cadastro, controla o acesso e resolve pendências. |
+| [Serviço de notificação por e-mail](img/C2-Containers-Notificacao.png) | A fila de alertas aciona o notificador. Ele consulta os destinatários, obtém a credencial e envia a mensagem pelo Gmail. O painel edita os destinatários. |
 
-## Panorama
+Os cilindros do Firestore agrupam coleções por responsabilidade. A implantação usa **um único banco físico**. O cofre de credenciais é o Secret Manager.
 
-Visão geral da empresa e dos sistemas externos.
+A rede de sensores simulados tem só o agendador e o simulador. Os dois aparecem no C3 do simulador, logo abaixo.
 
-![Panorama](img/Panorama.png)
+## Componentes por serviço (C3) e código (C4)
 
-## Nível 1: Contexto
+Cada C3 abre um serviço e mostra suas partes e dependências. As setas indicam quem usa quem. No nível de código, as mesmas responsabilidades aparecem como funções Python.
 
-### C1-Contexto
+| Abrir diagrama estático | Pergunta que ele responde | Código |
+|---|---|---|
+| [Simulador de sensores](img/C3-Componentes-Simulador.png) | Quem gera a medida e quem publica a leitura? | [simulador/main.py](../../functions/simulador/main.py) |
+| [Detector de desvios](img/C3-Componentes-Detector-Desvios.png) | Quem compara a faixa, guarda o desvio e solicita o alerta? | [data_drift/main.py](../../functions/data_drift/main.py) |
+| [Notificador por e-mail](img/C3-Componentes-Notificador.png) | Quem escolhe os destinatários e monta a mensagem? | [notificador/main.py](../../functions/notificador/main.py) |
+| [Consulta do histórico](img/C3-Componentes-Consulta-Desvios.png) | Quem valida os filtros e busca os desvios? | [consulta/main.py](../../functions/consulta/main.py) |
+| [Painel do operador](img/C3-Componentes-Painel.png) | Como se ligam login, cadastros e consulta? | [painel/app.py](../../painel/app.py) |
 
-O Sistema de Monitoramento e quem se relaciona com ele.
+O nível 4 (código) reúne os diagramas dos cinco módulos, os campos das mensagens e os testes correspondentes. [Abrir diagramas de código](codigo.md)
 
-![C1-Contexto](img/C1-Contexto.png)
+## Fluxos em execução
 
-## Nível 2: Containers
+| Abrir diagrama | O que acompanhar |
+|---|---|
+| [Da leitura fora da faixa ao alerta](img/Fluxo-1-Alerta-de-Desvio.png) | A primeira leitura fora da faixa abre um episódio. As leituras seguintes também entram no histórico. |
+| [Aviso e cadastro de um sensor desconhecido](img/Fluxo-2-Sensor-Sem-Cadastro.png) | O detector abre uma pendência e o operador a resolve no painel. |
 
-Os diagramas de containers são estáticos e mostram um banco lógico por serviço (ADR 11).
-
-### C2-Containers
-
-Containers do Sistema de Monitoramento.
-
-![C2-Containers](img/C2-Containers.png)
-
-### C2-Notificacao
-
-Containers do Serviço de Notificação por E-mail, um sistema à parte.
-
-![C2-Notificacao](img/C2-Notificacao.png)
-
-### C2-Sensores
-
-Como os sensores são simulados.
-
-![C2-Sensores](img/C2-Sensores.png)
-
-## Nível 3: Componentes
-
-### C3-Simulador
-
-Componentes do Simulador de Sensores (`functions/simulador/main.py`).
-
-![C3-Simulador](img/C3-Simulador.png)
-
-### C3-Data-Drift
-
-Componentes do Detector de Desvios (`functions/data_drift/main.py`).
-
-![C3-Data-Drift](img/C3-Data-Drift.png)
-
-### C3-Notificador
-
-Componentes do Notificador (`functions/notificador/main.py`).
-
-![C3-Notificador](img/C3-Notificador.png)
-
-### C3-Consulta
-
-Componentes da Consulta de Desvios (`functions/consulta/main.py`).
-
-![C3-Consulta](img/C3-Consulta.png)
-
-### C3-Painel
-
-Componentes do Painel do Operador (`painel/app.py`).
-
-![C3-Painel](img/C3-Painel.png)
+O caminho do alerta dentro do notificador está no C2 e no C3 da notificação. A consulta de desvios está no C3 da consulta.
 
 ## Implantação
 
-### Implantacao
+A visão física localiza as funções, filas, banco e painel nas regiões do Google Cloud. [Implantação no GCP](img/Implantacao-GCP.png)
 
-Onde cada container roda no GCP. Todos os nós são serviços gerenciados (serverless).
-
-![Implantacao](img/Implantacao.png)
-
-## Visões dinâmicas
-
-### Fluxo-Alerta
-
-Fluxo principal: caminho de uma leitura fora da faixa até o e-mail. As leituras seguintes do mesmo episódio só vão para o histórico (ADR 12).
-
-![Fluxo-Alerta](img/Fluxo-Alerta.png)
-
-### Fluxo-Notificacao
-
-O que acontece dentro do Serviço de Notificação quando chega um alerta.
-
-![Fluxo-Notificacao](img/Fluxo-Notificacao.png)
-
-### Fluxo-Sensor-Nao-Cadastrado
-
-Um sensor desconhecido envia dados, e o operador é avisado uma única vez (ADR 5).
-
-![Fluxo-Sensor-Nao-Cadastrado](img/Fluxo-Sensor-Nao-Cadastrado.png)
-
-### Fluxo-Consulta-Desvios
-
-O operador consulta o histórico de desvios no painel.
-
-![Fluxo-Consulta-Desvios](img/Fluxo-Consulta-Desvios.png)
+Para atualizar as imagens após editar o modelo, execute `bash scripts/gerar_diagramas.sh` com o Docker ativo. [Modelo Structurizr](workspace.dsl)

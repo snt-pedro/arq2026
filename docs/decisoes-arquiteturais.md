@@ -66,7 +66,7 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 **Consequências.**
 
-- (+) Nenhuma leitura fora da faixa se perde por falha temporária.
+- (+) A fila repete a entrega durante a política de tentativas configurada.
 - (-) Se o notificador cair **depois** de enviar e **antes** de responder, o e-mail sai duas vezes. É o custo aceito dessa garantia.
 - (-) A proteção por nome de tarefa vale só durante a janela de deduplicação do Cloud Tasks, não para sempre.
 
@@ -137,15 +137,15 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 **Decisão.** Opção A. Ao achar uma medida fora da faixa, `data_drift` grava `desvios/{id_alerta}` (função `registrar_desvio()`) e **depois** enfileira o alerta.
 
-- O ID do documento é o mesmo nome da tarefa do alerta (`id_tarefa("alerta", sensor, tipo, timestamp)`).
+- Cada documento usa o ID da sua leitura (`id_tarefa("alerta", sensor, tipo, timestamp)`). A tarefa usa o ID da leitura que abriu o episódio (ADR 12).
 - A gravação usa `create()`: se o documento já existe (entrega repetida), segue sem sobrescrever o `detectado_em` original.
-- O documento tem os campos do alerta mais `situacao` (`acima` ou `abaixo`), o formato que a `consulta` e o script 14 já usavam.
+- O documento guarda os dados da medição, seus limites, o instante da detecção e `situacao` (`acima` ou `abaixo`), o formato que a `consulta` e o script 14 já usavam.
 - A conta `sa-funcoes` já tinha `roles/datastore.user`, e os índices do `scripts/13_firestore_indices.sh` já cobrem as consultas. Não foi preciso mudar infraestrutura.
 
 **Consequências.**
 
 - (+) O C2 fica coerente: o Banco de Desvios tem um dono (o Detector), e a Consulta só lê.
-- (+) Gravar antes de enfileirar: se a fila falhar, a nova tentativa acha o desvio gravado e só enfileira o alerta. Nada se perde, nada duplica.
+- (+) Gravar antes de enfileirar: se a fila falhar, a nova tentativa acha o desvio gravado e só enfileira o alerta. A nova tentativa preserva o registro original.
 - (-) O detector passa a ter duas responsabilidades de saída (histórico e alerta). Para um terceiro consumidor do desvio, a opção C (Pub/Sub) volta a ser a melhor.
 - (-) Se o alerta nunca for enfileirado (20 tentativas esgotadas), o desvio aparece na aba, mas o e-mail não sai. Aceitável: a aba passa a ser a fonte de verdade.
 
@@ -155,9 +155,9 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 **Decisão.**
 
-- **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers. A visão `Fluxo-Alerta-Componentes` foi removida.
+- **Estático:** nas visões C2 e C3, cada seta diz só quem depende de quem e para quê ("Usa para publicar alertas", "Lê sensores e faixas"). Ordem e condições ficam nas visões dinâmicas `Fluxo-*`, só no nível de containers.
 - **Banco por serviço (lógico):** o Firestore aparece como seis bancos, cada um com um dono: Cadastro da Rede (`tipos_medida`, `sensores`; Painel), Pendências (`sensores_pendentes`; Detector), Acesso (`operadores`; Painel), Desvios (`desvios`; Detector), Estado dos Sensores (`estado_sensores`; Detector, ver ADR 12) e Destinatários (`destinatarios`; Notificador). **Fisicamente, continuam no mesmo banco `(default)`**, como mostra a visão de Implantação.
-- **Notificação à parte:** a fila de alertas, o Notificador, o Banco de Destinatários e o Cofre formam o sistema **Serviço de Notificação por E-mail**. O Monitoramento só conhece a fila de entrada dele. O Gmail continua como sistema externo.
+- **Notificação à parte:** a fila de alertas, o Notificador, o Banco de Destinatários e o Cofre formam o sistema **Serviço de Notificação por E-mail**. O Detector conhece a fila de entrada e a URL de destino. O Painel também acessa os destinatários no Firestore. O Gmail continua como sistema externo.
 
 **Consequências.**
 
@@ -171,14 +171,14 @@ Cada decisão segue o formato: **contexto** (o problema), **decisão** (o que fi
 
 **Decisão.** Opção (a). O Detector guarda o estado de cada sensor em `estado_sensores/{sensor}` (Banco de Estado dos Sensores, dono: Detector), numa transação:
 
-- **Episódio:** começa quando o sensor sai da faixa e termina quando uma leitura volta para dentro dela. Cada episódio gera **um** e-mail.
+- **Episódio:** começa quando o sensor sai da faixa e termina quando uma leitura volta para dentro dela. O Detector solicita um alerta por episódio. O envio pelo Gmail tem a limitação descrita no ADR 3.
 - Toda leitura fora da faixa continua indo para o histórico (`desvios`). Só o e-mail deixa de se repetir.
-- A tarefa do alerta tem o nome da **primeira** leitura do episódio (`id_alerta` guardado no estado). O episódio só é marcado como avisado (`operador_avisado`) **depois** de enfileirado, como em `sensores_pendentes` (ADR 5). Se a fila falhar, a próxima leitura ou a nova tentativa enfileira de novo, e o nome fixo evita o e-mail duplicado.
+- A tarefa do alerta tem o nome da **primeira** leitura do episódio (`id_alerta` guardado no estado). O episódio só é marcado como avisado (`operador_avisado`) **depois** de enfileirado, como em `sensores_pendentes` (ADR 5). Se a fila falhar, a próxima leitura ou a nova tentativa enfileira de novo, e a fila reconhece o nome da tarefa.
 - A fila não garante ordem: uma leitura mais antiga que a última vista (`ultimo_timestamp`) não muda o estado.
 
 **Consequências.**
 
-- (+) Fim da enxurrada: um sensor fora da faixa por horas gera um e-mail, não dezenas.
+- (+) Fim da enxurrada: um sensor fora da faixa por horas mantém o mesmo episódio e a mesma tarefa de alerta.
 - (+) A regra fica no domínio (Detector), e o Notificador continua simples.
 - (-) Uma gravação a mais no Firestore por leitura válida. Na escala do projeto (poucos sensores a cada 5 min), o custo é desprezível.
 - (-) Se o sensor oscilar em torno do limite (fora, dentro, fora...), cada saída é um novo episódio. Uma margem de tolerância (histerese) resolveria, se for preciso.

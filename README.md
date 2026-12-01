@@ -1,6 +1,13 @@
 # Monitoramento da Rede de Saneamento de Quixadá
 
-Trabalho final de Arquitetura de Software (UFC Quixadá, 2026.2). Sistema serverless e orientado a eventos no GCP que simula sensores IoT da rede de saneamento, detecta medidas fora da faixa e avisa a equipe por e-mail.
+Trabalho final de Arquitetura de Software (UFC Quixadá, 2026.2). Aplicação do tema 8, Monitoramento Climático / IoT, à rede de saneamento de Quixadá. O sistema usa filas de eventos e funções serverless no Google Cloud.
+
+## Funcionalidades
+
+- Simular sensores de pressão, vazão, pH, cloro e turbidez a cada cinco minutos.
+- Guardar as leituras fora da faixa e enviar um alerta por e-mail quando o sensor entra em desvio.
+- Avisar sobre sensores sem cadastro e permitir que o operador resolva a pendência.
+- Pelo painel: ajustar faixas, cadastrar sensores, escolher os destinatários dos e-mails, controlar o acesso e consultar o histórico.
 
 ```
 Cloud Scheduler → simulador → [fila-leituras] → data-drift → [fila-alertas] → notificador → Gmail API
@@ -13,12 +20,11 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 
 | Documento | Conteúdo |
 |---|---|
-| [`docs/c4/diagramas.md`](docs/c4/diagramas.md) | **Todos os diagramas C4 como imagem**: Panorama, Contexto, Containers, Componentes, Implantação e fluxos dinâmicos. |
+| [`docs/c4/diagramas.md`](docs/c4/diagramas.md) | Contexto, containers e componentes, com imagens de implantação e dos fluxos. |
 | [`docs/c4/workspace.dsl`](docs/c4/workspace.dsl) | Fonte do modelo C4 no Structurizr. Para editar de forma interativa, cole o arquivo no [Structurizr Playground](https://playground.structurizr.com/). Depois de mudar, rode `bash scripts/gerar_diagramas.sh` para regerar as imagens. |
 | [`docs/c4/codigo.md`](docs/c4/codigo.md) | Nível 4 (Código): formato dos eventos, modelo de dados, um diagrama por módulo e a sequência do fluxo principal. |
-| [`docs/visoes-4+1.md`](docs/visoes-4+1.md) | Onde está cada visão do Modelo 4+1 e os casos de uso. |
 | [`docs/decisoes-arquiteturais.md`](docs/decisoes-arquiteturais.md) | Decisões arquiteturais (ADRs 1 a 12), com contexto, decisão e consequências. |
-| [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Quem fez o quê. |
+| [`docs/divisao-atividades.md`](docs/divisao-atividades.md) | Responsabilidades e contribuições registradas no Git. |
 
 ## Estrutura
 
@@ -32,7 +38,7 @@ O operador acompanha tudo pelo **Painel do Operador** (Flask no Cloud Run), que 
 | `tests/` | Testes automatizados (Firestore e Cloud Tasks simulados em memória). |
 | `.github/workflows/` | CI/CD no GitHub Actions. |
 | `scripts/` | Criação da infraestrutura, em ordem numérica. |
-| `docs/` | Modelo C4, decisões arquiteturais, visões 4+1 e divisão de atividades. |
+| `docs/` | Modelo C4, decisões arquiteturais e divisão de atividades. |
 
 ## Implantação (no WSL)
 

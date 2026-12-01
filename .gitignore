@@ -12,9 +12,6 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
-# Instruções locais do assistente (não versionar)
-CLAUDE.md
-.claude/
 
 # Gerados pelo Structurizr local (docker ... structurizr/structurizr local)
 docs/c4/.structurizr/
